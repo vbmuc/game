@@ -2,6 +2,7 @@
 // ScrapSort: Kollisionen
 // Box:   { minX, maxX, minZ, maxZ, top? }
 // Kreis: { x, z, r, top? }
+// step = so hoch darf man hier ohne Sprung steigen (sonst STEP)
 // top = Oberkante in Weltkoordinaten (man kann darüber springen und
 // darauf stehen). Ohne top ist das Hindernis unendlich hoch.
 // ============================================================
@@ -17,7 +18,7 @@ export function distanceTo(c, x, z) {
   return dx > 0 && dz > 0 ? Math.hypot(dx, dz) : Math.max(dx, dz);
 }
 
-const isWall = (c, feet) => c.top === undefined || feet < c.top - STEP;
+const isWall = (c, feet) => c.top === undefined || feet < c.top - (c.step ?? STEP);
 
 // Steht hier etwas im Weg? Ohne feet zählt jedes Hindernis.
 export function hitsAny(colliders, x, z, r, feet = -Infinity) {

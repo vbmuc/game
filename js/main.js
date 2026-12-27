@@ -268,6 +268,7 @@ const factory = createFactory({
   warehouse: factoryWorld,
   audio,
   shine,
+  colliders: beachWorld.colliders,
   getState: () => state,
   canBuild: () => state.phase === 'factory' && state.flags.factoryUnlocked && activeModal === null && !digging,
   selected: () => getSelectedSlot()?.id || null,

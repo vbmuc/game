@@ -50,7 +50,7 @@ export function createPerson(seed) {
 const RADIUS = 0.3;
 const zoneOf = (h) => HELPER_ZONES[h.zone] || HELPER_ZONES.near;
 const walkSpeed = (h) => 4.4 + h.level * 0.5;
-const digTime = (h) => (6.5 - h.level * 0.8) / h.speed;
+const digTime = (h) => (8.5 - h.level) / h.speed;
 // Chance auf einen zweiten und danach auf einen dritten Fund im selben Loch
 const secondChance = (h) => Math.min(1, zoneOf(h).extra + h.level * 0.12);
 const thirdChance = (h) => h.level * 0.1;
