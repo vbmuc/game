@@ -107,11 +107,11 @@ camera.rotation.order = 'YXZ';
 const textures = createPBRTextures();
 const beachWorld = buildBeachWorld(textures);
 const factoryWorld = buildFactoryWorld(textures, renderer);
+factoryWorld.scene.position.set(0, 0, 0);
 
 let activeWorld = beachWorld;
 let bloomEnabled = true;
 
-// Selektives HDR-Bloom (leuchtet nur bei Emissive > 1.05)
 let composer = null;
 let renderPass = null;
 let bloomPass = null;
@@ -126,12 +126,11 @@ try {
   );
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
-} catch {
+} catch (err) {
   composer = null;
   bloomEnabled = false;
 }
 
-// First-Person Hand-Halterung an der Kamera
 const handAnchor = new THREE.Group();
 camera.add(handAnchor);
 let handModel = null;
@@ -161,19 +160,17 @@ let lastMouseX = 0;
 let lastMouseY = 0;
 let activeModal = 'start';
 let activeMenuTab = 'map';
-let invSelection = null; // { area: 'hotbar'|'bag', index: number }
-let currentPrompt = null; // { text, action }
+let invSelection = null;
+let currentPrompt = null;
 
-// Strand-Verstecke & Effekte
 const buriedSpots = [];
 const beachPits = [];
 const popEffects = [];
 let detectorBeepCd = 0;
 
-// Fabrik-Objekte
-const machines = new Map(); // key "gx,gz" -> { id, gx, gz, rot, mesh, timer, animPhase }
-const worldItems = [];      // { id, mesh, pos: Vector3, age }
-const drones = [];          // { mesh, state, timer, orderId, homePos, targetPos, cargoMesh }
+const machines = new Map();
+const worldItems = [];
+const drones = [];
 let ghostMesh = null;
 let ghostItemId = null;
 let ghostRot = 0;
@@ -183,7 +180,6 @@ let lastShipToastTs = 0;
 let popupTimeout = null;
 let autoSaveTimer = 0;
 
-// Raycaster für Platzieren & Abbauen
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const rayHit = new THREE.Vector3();
@@ -437,7 +433,7 @@ function updateHandViewModel() {
   if (id === 'detector_basic' || id === 'detector_pro') {
     handModel.position.set(0.32, -0.26, -0.35);
     handModel.rotation.set(0.08, -0.14, 0.02);
-  } else if (ITEMS[id]?.placeable) {
+  } else if (ITEMS[id] && ITEMS[id].placeable) {
     handModel.position.set(0.38, -0.32, -0.62);
     handModel.rotation.set(0.15, -0.45, 0);
   } else {
@@ -608,7 +604,6 @@ function runDrillCycle(power = 1, isAuto = false) {
     return true;
   }
 
-  // Schicht leer -> Versuch, in die nächste Schicht durchzubrechen
   const nextLayer = BOREHOLE_LAYERS[bh.layerIndex + 1];
   if (!nextLayer) {
     if (!isAuto) {
@@ -750,4 +745,1237 @@ function updateGhostPreview() {
   const gz = Math.round(hit.z / g) * g;
   const key = `${gx},${gz}`;
 
-  let valid = factoryWorld.isBuildableCell(gx, gz, state.flags.bigHallUnlocked) && !machines.
+  let valid = factoryWorld.isBuildableCell(gx, gz, state.flags.bigHallUnlocked) && !machines.has(key);
+  if (slot.id === 'drill_rig') {
+    const d = Math.hypot(gx - factoryWorld.boreholePos.x, gz - factoryWorld.boreholePos.z);
+    if (d > 5.0) valid = false;
+  }
+
+  ghostPos = { gx, gz, valid };
+  ghostMesh.visible = true;
+  ghostMesh.position.set(gx, 0.04, gz);
+  ghostMesh.rotation.y = ghostRot * (Math.PI / 2);
+  const tint = valid ? 0x22c55e : 0xef4444;
+  ghostMesh.traverse((obj) => {
+    if (obj.isMesh && obj.material && obj.material.color) {
+      obj.material.color.setHex(tint);
+    }
+  });
+}
+
+function updateFactoryMachines(dt, elapsed) {
+  const bhPos = factoryWorld.boreholePos;
+
+  for (const m of machines.values()) {
+    m.timer += dt;
+
+    if (m.mesh.userData.beltTex) {
+      m.mesh.userData.beltTex.offset.y += dt * 0.85;
+    }
+    if (m.mesh.userData.rollers) {
+      for (const r of m.mesh.userData.rollers) r.rotation.x += dt * 4.5;
+    }
+    if (m.mesh.userData.laser) {
+      m.mesh.userData.laser.material.opacity = 0.32 + Math.sin(elapsed * 8 + m.animPhase) * 0.16;
+    }
+
+    if (m.id === 'drill_rig') {
+      const dist = Math.hypot(m.gx - bhPos.x, m.gz - bhPos.z);
+      const nearHole = dist <= 5.2;
+      if (m.mesh.userData.auger) {
+        m.mesh.userData.auger.rotation.y += dt * (nearHole ? 9.5 : 1.0);
+        m.mesh.userData.auger.position.y = 0.75 + Math.sin(elapsed * 7 + m.animPhase) * (nearHole ? 0.16 : 0);
+      }
+      if (nearHole && m.timer >= 3.6) {
+        m.timer = 0;
+        runDrillCycle(0.75, true);
+      }
+    }
+
+    if (m.id === 'extractor') {
+      const dist = Math.hypot(m.gx - bhPos.x, m.gz - bhPos.z);
+      const active = dist <= 5.8 && state.borehole.exposedScrap > 0;
+      const t = active ? Math.sin(elapsed * 2.5 + m.animPhase) : 0;
+      if (m.mesh.userData.turret) m.mesh.userData.turret.rotation.y = t * 0.55;
+      if (m.mesh.userData.arm1) m.mesh.userData.arm1.rotation.x = 0.25 + Math.abs(t) * 0.25;
+      if (m.mesh.userData.arm2) m.mesh.userData.arm2.rotation.x = -0.3 + t * 0.2;
+
+      if (active && m.timer >= 2.4) {
+        m.timer = 0;
+        const fwd = getForwardVec(m.rot);
+        const dropX = m.gx + fwd.x * 2.0;
+        const dropZ = m.gz + fwd.z * 2.0;
+        const blocked = worldItems.some((it) => Math.hypot(it.pos.x - dropX, it.pos.z - dropZ) < 0.75);
+        if (!blocked && worldItems.length < 46) {
+          const itemId = pullLootFromBorehole();
+          if (itemId) {
+            spawnWorldScrap(itemId, dropX, dropZ);
+            if (Math.hypot(player.pos.x - m.gx, player.pos.z - m.gz) < 14) {
+              audio.playGrabber();
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const speed = 1.65;
+  const g = WORLD_CONFIG.gridSize;
+  const opticalItems = new Set(['kupfer', 'platine', 'gold_cpu', 'ruby_lens', 'titan_gear', 'akkuzelle', 'elektromotor']);
+
+  for (let i = worldItems.length - 1; i >= 0; i--) {
+    const it = worldItems[i];
+    it.age += dt;
+    const gx = Math.round(it.pos.x / g) * g;
+    const gz = Math.round(it.pos.z / g) * g;
+    const m = machines.get(`${gx},${gz}`);
+
+    if (!m) {
+      it.pos.y += (0.06 - it.pos.y) * Math.min(1, dt * 8);
+      it.mesh.position.copy(it.pos);
+      continue;
+    }
+
+    if (m.id === 'shipper') {
+      const def = ITEMS[it.id];
+      const val = def ? def.value : 10;
+      const payout = Math.round(val * 1.1);
+      factoryWorld.scene.remove(it.mesh);
+      worldItems.splice(i, 1);
+      state.stats.scrapSold++;
+      addMoney(payout);
+      const now = performance.now();
+      if (now - lastShipToastTs > 1500) {
+        lastShipToastTs = now;
+        audio.playCash();
+        showToast(`Versandstation: ${def ? def.shortName : it.id} (+${payout} €)`, 'ok');
+      }
+      continue;
+    }
+
+    if (m.id === 'conveyor' || m.id === 'magnet_sorter' || m.id === 'optical_sorter') {
+      let dir = getForwardVec(m.rot);
+      const nearCenter = Math.hypot(it.pos.x - gx, it.pos.z - gz) < 0.45;
+      if (m.id === 'magnet_sorter' && it.id === 'eisen' && nearCenter) {
+        dir = getRightVec(m.rot);
+      } else if (m.id === 'optical_sorter' && opticalItems.has(it.id) && nearCenter) {
+        dir = getRightVec(m.rot);
+      }
+
+      const nx = it.pos.x + dir.x * speed * dt;
+      const nz = it.pos.z + dir.z * speed * dt;
+      const targetX = dir.x === 0 ? gx : nx;
+      const targetZ = dir.z === 0 ? gz : nz;
+      const cx = dir.x === 0 ? it.pos.x + (targetX - it.pos.x) * Math.min(1, dt * 5) : nx;
+      const cz = dir.z === 0 ? it.pos.z + (targetZ - it.pos.z) * Math.min(1, dt * 5) : nz;
+
+      const aheadBlocked = worldItems.some((other, j) => {
+        if (j === i) return false;
+        return Math.hypot(other.pos.x - cx, other.pos.z - cz) < 0.56;
+      });
+      if (!aheadBlocked) {
+        it.pos.x = cx;
+        it.pos.z = cz;
+      }
+      it.pos.y += (0.6 - it.pos.y) * Math.min(1, dt * 10);
+      it.mesh.position.copy(it.pos);
+    }
+  }
+}
+
+// ------------------------------------------------------------
+// Lieferdrohnen (3D-Flug + automatische Auftrags-Auslieferung)
+// ------------------------------------------------------------
+
+function spawnDroneEntity(index) {
+  const mesh = createDroneModel();
+  const baseX = state.flags.bigHallUnlocked ? factoryWorld.dronePadPos.x : 4.5;
+  const baseZ = state.flags.bigHallUnlocked ? factoryWorld.dronePadPos.z : 1.0;
+  const angle = index * 1.4;
+  const home = new THREE.Vector3(baseX + Math.cos(angle) * 1.8, 3.2 + (index % 3) * 0.45, baseZ + Math.sin(angle) * 1.8);
+  mesh.position.copy(home);
+  factoryWorld.scene.add(mesh);
+
+  const cargo = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.24, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 })
+  );
+  cargo.visible = false;
+  mesh.userData.cargoMount.add(cargo);
+
+  drones.push({
+    mesh,
+    cargo,
+    home,
+    mode: 'idle',
+    timer: 0,
+    order: null,
+    phase: Math.random() * Math.PI * 2,
+  });
+}
+
+function canFulfillOrder(order) {
+  if (!order || order.done) return false;
+  for (const [id, req] of Object.entries(order.req)) {
+    if (countItem(id) < req) return false;
+  }
+  return true;
+}
+
+function fulfillOrder(order, byDrone = false) {
+  if (!canFulfillOrder(order)) return false;
+  for (const [id, req] of Object.entries(order.req)) {
+    removeItem(id, req);
+  }
+  order.done = true;
+  const total = order.reward + (byDrone ? order.droneBonus : 0);
+  addMoney(total);
+  audio.playOrderComplete();
+  showToast(
+    byDrone
+      ? `Drohne lieferte „${order.title}“ (+${total} € inkl. Bonus!)`
+      : `Auftrag „${order.title}“ erfüllt (+${total} €)`,
+    'ok'
+  );
+
+  if (state.orders.filter((o) => !o.done).length < 3) {
+    const pool = state.borehole.drillTier >= 2
+      ? ['kupfer', 'messing', 'platine', 'titan_gear', 'gold_cpu']
+      : ['eisen', 'alu', 'kupfer', 'messing', 'platine'];
+    const a = pool[Math.floor(Math.random() * pool.length)];
+    const b = pool[Math.floor(Math.random() * pool.length)];
+    const req = {};
+    req[a] = 2 + Math.floor(Math.random() * 2);
+    if (b !== a) req[b] = 1 + Math.floor(Math.random() * 2);
+    let baseVal = 0;
+    for (const [k, v] of Object.entries(req)) {
+      baseVal += (ITEMS[k] ? ITEMS[k].value : 25) * v;
+    }
+    state.orders.push({
+      id: `ord_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      title: `Sonderauftrag ${ITEMS[a].shortName}`,
+      req,
+      reward: Math.round(baseVal * 1.45),
+      droneBonus: Math.round(baseVal * 0.45),
+      done: false,
+    });
+  }
+
+  if (activeModal === 'menu') renderQuestsPanel();
+  saveGame();
+  return true;
+}
+
+function updateDrones(dt, elapsed) {
+  let nearest = 999;
+  for (let idx = 0; idx < drones.length; idx++) {
+    const d = drones[idx];
+    const rotors = d.mesh.userData.rotors || [];
+    for (const r of rotors) r.rotation.y += dt * 24;
+
+    if (state.flags.bigHallUnlocked) {
+      const a = idx * 1.4;
+      d.home.set(
+        factoryWorld.dronePadPos.x + Math.cos(a) * 1.8,
+        3.5 + (idx % 3) * 0.45,
+        factoryWorld.dronePadPos.z + Math.sin(a) * 1.8
+      );
+    }
+
+    if (d.mode === 'idle') {
+      const hover = new THREE.Vector3(
+        d.home.x + Math.cos(elapsed * 0.8 + d.phase) * 1.1,
+        d.home.y + Math.sin(elapsed * 2.1 + d.phase) * 0.18,
+        d.home.z + Math.sin(elapsed * 0.8 + d.phase) * 1.1
+      );
+      d.mesh.position.lerp(hover, Math.min(1, dt * 3));
+      d.mesh.rotation.y += dt * 0.5;
+      d.timer += dt;
+
+      if (d.timer > 3.0) {
+        d.timer = 0;
+        const ready = state.orders.find((o) => !o.done && !o.claimed && canFulfillOrder(o));
+        if (ready) {
+          ready.claimed = true;
+          d.order = ready;
+          d.mode = 'deliver';
+          d.cargo.visible = true;
+        }
+      }
+    } else if (d.mode === 'deliver') {
+      const exitTarget = new THREE.Vector3(0, 4.4, -28);
+      d.mesh.position.lerp(exitTarget, Math.min(1, dt * 1.55));
+      d.mesh.lookAt(exitTarget);
+      if (d.mesh.position.distanceTo(exitTarget) < 1.6) {
+        if (d.order) {
+          d.order.claimed = false;
+          fulfillOrder(d.order, true);
+          d.order = null;
+        }
+        d.cargo.visible = false;
+        d.mode = 'return';
+      }
+    } else if (d.mode === 'return') {
+      d.mesh.position.lerp(d.home, Math.min(1, dt * 1.8));
+      d.mesh.lookAt(d.home);
+      if (d.mesh.position.distanceTo(d.home) < 0.7) {
+        d.mode = 'idle';
+      }
+    }
+
+    if (state.phase === 'factory') {
+      nearest = Math.min(nearest, d.mesh.position.distanceTo(player.pos));
+    }
+  }
+  audio.updateDroneHum(drones.length, nearest);
+}
+
+// ------------------------------------------------------------
+// Modals (Inventar, M-Menü mit Live-Karte, Shop, Werkbank)
+// ------------------------------------------------------------
+
+function openModal(name) {
+  closeAllModals(true);
+  activeModal = name;
+  if (document.pointerLockElement) document.exitPointerLock();
+  audio.setAmbientPaused(true);
+
+  if (name === 'start') el.startModal.classList.add('open');
+  if (name === 'inv') {
+    invSelection = null;
+    renderInventoryModal();
+    el.invModal.classList.add('open');
+  }
+  if (name === 'menu') {
+    el.menuModal.classList.add('open');
+    setMenuTab(activeMenuTab);
+  }
+  if (name === 'shop') {
+    renderShopModal();
+    el.shopModal.classList.add('open');
+  }
+  if (name === 'bench') {
+    renderWorkbenchModal();
+    el.benchModal.classList.add('open');
+  }
+}
+
+function closeAllModals(silent = false) {
+  activeModal = null;
+  el.startModal.classList.remove('open');
+  el.invModal.classList.remove('open');
+  el.menuModal.classList.remove('open');
+  el.shopModal.classList.remove('open');
+  el.benchModal.classList.remove('open');
+  if (!silent) {
+    audio.setAmbientPaused(false);
+    requestLock();
+  }
+}
+
+function renderInventoryModal() {
+  const buildGrid = (container, arr, area) => {
+    container.innerHTML = '';
+    arr.forEach((slot, idx) => {
+      const div = document.createElement('div');
+      const isSel = invSelection && invSelection.area === area && invSelection.index === idx;
+      div.className = `inv-slot${isSel ? ' selected' : ''}`;
+      if (slot && ITEMS[slot.id]) {
+        const def = ITEMS[slot.id];
+        div.innerHTML = `
+          <div class="slot-icon">${getItemIcon(slot.id)}</div>
+          <span class="slot-name">${def.shortName}</span>
+          ${slot.count > 1 ? `<span class="slot-count">${slot.count}</span>` : ''}
+        `;
+        div.title = `${def.name}: ${def.desc}`;
+      } else {
+        div.innerHTML = `<span class="slot-key">${area === 'hotbar' ? (idx === 9 ? '0' : idx + 1) : ''}</span>`;
+      }
+      div.addEventListener('click', () => {
+        audio.playClick();
+        if (!invSelection) {
+          if (!slot) return;
+          invSelection = { area, index: idx };
+          renderInventoryModal();
+        } else {
+          const srcArr = invSelection.area === 'hotbar' ? state.hotbar : state.bag;
+          const dstArr = area === 'hotbar' ? state.hotbar : state.bag;
+          const tmp = srcArr[invSelection.index];
+          srcArr[invSelection.index] = dstArr[idx];
+          dstArr[idx] = tmp;
+          invSelection = null;
+          refreshHotbarUI();
+          updateHandViewModel();
+          renderInventoryModal();
+        }
+      });
+      container.appendChild(div);
+    });
+  };
+  buildGrid(el.invHotbarGrid, state.hotbar, 'hotbar');
+  buildGrid(el.invBagGrid, state.bag, 'bag');
+}
+
+function renderShopModal() {
+  const isBeach = state.phase === 'beach';
+  el.shopTitle.textContent = isBeach ? 'Strand-Kiosk · Schätze & Ausrüstung' : 'SCRAP-TECH SHOP · Maschinen & Ausbau';
+
+  const summary = getSellableSummary();
+  el.shopSellBar.innerHTML = `
+    <div class="quest-card" style="flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <div>
+        <h3>${isBeach ? 'Strand-Funde verkaufen' : 'Schrott & Metalle verkaufen'}</h3>
+        <p>${summary.pieces > 0 ? `${summary.pieces} verkaufbare Teile im Inventar (Wert: ${summary.total} €)` : 'Aktuell keine verkaufbaren Funde im Inventar.'}</p>
+      </div>
+      <button id="btn-sell-all" class="btn-primary" ${summary.pieces === 0 ? 'disabled' : ''}>Alles verkaufen (+${summary.total} €)</button>
+    </div>
+  `;
+  const sellBtn = el.shopSellBar.querySelector('#btn-sell-all');
+  if (sellBtn) {
+    sellBtn.addEventListener('click', () => {
+      sellAllRelicsAndScrap(false);
+      renderShopModal();
+    });
+  }
+
+  const catalog = isBeach ? SHOP_CATALOG.beach : SHOP_CATALOG.factory;
+  el.shopGrid.innerHTML = '';
+
+  for (const offer of catalog) {
+    const owned =
+      (offer.id === 'buy_detector_basic' && state.flags.hasDetector) ||
+      (offer.id === 'buy_detector_pro' && state.flags.hasProDetector) ||
+      (offer.id === 'buy_factory_license' && state.flags.factoryUnlocked) ||
+      (offer.id === 'buy_deep_drill' && state.borehole.drillTier >= 2) ||
+      (offer.id === 'buy_big_hall' && state.flags.bigHallUnlocked);
+
+    const locked = offer.requiresFlag && !state.flags[offer.requiresFlag];
+    const canAfford = state.money >= offer.price;
+
+    const card = document.createElement('div');
+    card.className = 'shop-card';
+    card.innerHTML = `
+      <div style="display:flex; align-items:center; gap:10px;">
+        ${offer.itemId ? `<div class="slot-icon">${getItemIcon(offer.itemId)}</div>` : ''}
+        <h3>${offer.name}</h3>
+      </div>
+      <p>${offer.desc}</p>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:6px;">
+        <span class="price-tag">${owned ? 'Freigeschaltet' : `${offer.price.toLocaleString('de-DE')} €`}</span>
+        <button class="btn-primary" ${owned || locked || !canAfford ? 'disabled' : ''}>
+          ${owned ? 'Besitzt du' : locked ? 'Gesperrt' : 'Kaufen'}
+        </button>
+      </div>
+    `;
+
+    const btn = card.querySelector('button');
+    btn.addEventListener('click', () => {
+      if (owned || locked || state.money < offer.price) return;
+      state.money -= offer.price;
+      el.moneyVal.textContent = `${state.money.toLocaleString('de-DE')} €`;
+      audio.playBuy();
+
+      if (offer.type === 'tool') {
+        addItem(offer.itemId, 1);
+        if (offer.itemId === 'detector_basic') state.flags.hasDetector = true;
+        if (offer.itemId === 'detector_pro') state.flags.hasProDetector = true;
+        showToast(`${offer.name} gekauft! Wähle ihn in der Hotbar.`, 'ok');
+      } else if (offer.type === 'machine') {
+        addItem(offer.itemId, 1);
+        showToast(`${offer.name} gekauft! Mit Linksklick auf dem Raster platzieren.`, 'ok');
+      } else if (offer.type === 'unlock_factory') {
+        state.flags.factoryUnlocked = true;
+        showToast('Glückwunsch! Du ziehst in deine eigene Fabrikhalle um!', 'ok');
+        closeAllModals(true);
+        switchPhase('factory', true);
+        audio.setAmbientPaused(false);
+        requestLock();
+        saveGame();
+        return;
+      } else if (offer.type === 'upgrade_drill') {
+        state.borehole.drillTier = 2;
+        factoryWorld.updateDrillDisplay(state.borehole);
+        showToast('Tiefen-Bohrkopf (Tier 2) montiert! Du erreichst jetzt bis 80 m.', 'ok');
+      } else if (offer.type === 'reset_borehole') {
+        state.borehole.depth = 0;
+        state.borehole.layerIndex = 0;
+        state.borehole.exposedScrap = 8;
+        state.borehole.layerRemaining = BOREHOLE_LAYERS.map((l) => l.reserve);
+        factoryWorld.updateDrillDisplay(state.borehole);
+        showToast('Neues Bohrloch erschlossen – alle Erdschichten wieder voll!', 'ok');
+      } else if (offer.type === 'unlock_big_hall') {
+        state.flags.bigHallUnlocked = true;
+        el.phaseVal.textContent = 'Fabrik · Große Halle';
+        showToast('Das große Rolltor öffnet sich – willkommen in der Großen Fabrikhalle!', 'ok');
+      }
+
+      updateStoryProgress();
+      renderShopModal();
+      saveGame();
+    });
+
+    el.shopGrid.appendChild(card);
+  }
+}
+
+function renderWorkbenchModal() {
+  el.benchDroneCount.textContent = `Aktive Lieferdrohnen: ${drones.length}`;
+  el.benchRecipe.innerHTML = '';
+
+  let canCraft = true;
+  for (const [id, need] of Object.entries(DRONE_RECIPE)) {
+    const have = countItem(id);
+    if (have < need) canCraft = false;
+    const def = ITEMS[id];
+    const card = document.createElement('div');
+    card.className = 'shop-card';
+    card.innerHTML = `
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div class="slot-icon">${getItemIcon(id)}</div>
+        <div>
+          <h3>${def.name}</h3>
+          <p style="color:${have >= need ? '#4ade80' : '#f87171'}; font-weight:700;">${have} / ${need} vorhanden</p>
+        </div>
+      </div>
+    `;
+    el.benchRecipe.appendChild(card);
+  }
+  el.btnCraftDrone.disabled = !canCraft;
+}
+
+function setMenuTab(tab) {
+  activeMenuTab = tab;
+  el.tabMap.classList.toggle('active', tab === 'map');
+  el.tabQuests.classList.toggle('active', tab === 'quests');
+  el.panelMap.style.display = tab === 'map' ? 'block' : 'none';
+  el.panelQuests.style.display = tab === 'quests' ? 'block' : 'none';
+
+  el.btnTravelPhase.style.display = state.flags.factoryUnlocked ? 'inline-block' : 'none';
+  el.btnTravelPhase.textContent =
+    state.phase === 'beach' ? 'Zur Fabrikhalle reisen' : 'Zurück zum Strand reisen';
+
+  if (tab === 'map') drawLiveMap();
+  else renderQuestsPanel();
+}
+
+function renderQuestsPanel() {
+  el.questsList.innerHTML = '';
+
+  const story = STORY_STEPS[Math.min(state.storyIndex, STORY_STEPS.length - 1)];
+  const storyCard = document.createElement('div');
+  storyCard.className = 'quest-card';
+  storyCard.style.borderColor = '#f59e0b';
+  storyCard.innerHTML = `
+    <h3>Aktuelles Story-Ziel · ${story.title}</h3>
+    <p style="color:#f8fafc;">${story.text}</p>
+    <p>Strandfunde: ${state.stats.beachFinds} · Verkaufte Teile: ${state.stats.scrapSold} · Bohrtiefe: ${state.borehole.depth.toFixed(1)} m · Drohnen: ${drones.length}</p>
+  `;
+  el.questsList.appendChild(storyCard);
+
+  for (const ord of state.orders) {
+    if (ord.done) continue;
+    const ready = canFulfillOrder(ord);
+    const reqHtml = Object.entries(ord.req)
+      .map(([id, n]) => {
+        const have = countItem(id);
+        const label = ITEMS[id] ? ITEMS[id].shortName : id;
+        return `<span style="color:${have >= n ? '#4ade80' : '#cbd5e1'}">${label}: ${have}/${n}</span>`;
+      })
+      .join(' · ');
+
+    const card = document.createElement('div');
+    card.className = 'quest-card';
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <div>
+          <h3>${ord.title}</h3>
+          <p>${reqHtml}</p>
+          <p>Belohnung: <b style="color:#4ade80">${ord.reward} €</b> (mit Drohne +${ord.droneBonus} € Bonus)</p>
+        </div>
+        <button class="btn-primary" ${ready ? '' : 'disabled'}>Ausliefern</button>
+      </div>
+    `;
+    card.querySelector('button').addEventListener('click', () => {
+      fulfillOrder(ord, false);
+    });
+    el.questsList.appendChild(card);
+  }
+}
+
+function drawLiveMap() {
+  const ctx = el.mapCanvas.getContext('2d');
+  const w = el.mapCanvas.width;
+  const h = el.mapCanvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  if (state.phase === 'beach') {
+    const toX = (x) => ((x + 32) / 64) * w;
+    const toY = (z) => ((z + 18) / 48) * h;
+
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(0, 0, w, toY(-2));
+    ctx.fillStyle = '#c2a673';
+    ctx.fillRect(0, toY(-2), w, h - toY(-2));
+
+    ctx.fillStyle = '#78502b';
+    ctx.fillRect(toX(-9.7), toY(-15), toX(-6.3) - toX(-9.7), toY(3) - toY(-15));
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(toX(7.2), toY(5.3), toX(12.8) - toX(7.2), toY(9.7) - toY(5.3));
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('STRAND-KIOSK', toX(6.4), toY(4.4));
+
+    if (!state.flags.foundStarter) {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(toX(beachWorld.starterPos.x), toY(beachWorld.starterPos.z), 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText('Glitzernder Fund', toX(beachWorld.starterPos.x) + 10, toY(beachWorld.starterPos.z) + 4);
+    }
+
+    drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
+  } else {
+    const toX = (x) => ((x + 45) / 92) * w;
+    const toY = (z) => ((z + 44) / 76) * h;
+
+    ctx.fillStyle = '#182230';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#2c3340';
+    ctx.fillRect(0, toY(-43), w, toY(-32) - toY(-43));
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('HAUPTSTRASSE', 16, toY(-37));
+
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.fillRect(toX(-12), toY(-8), toX(12) - toX(-12), toY(16) - toY(-8));
+    ctx.strokeRect(toX(-12), toY(-8), toX(12) - toX(-12), toY(16) - toY(-8));
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText('START-WERKSTATT', toX(-10.5), toY(-9.5));
+
+    ctx.fillStyle = state.flags.bigHallUnlocked ? '#1e3a5f' : 'rgba(71,85,105,0.35)';
+    ctx.strokeStyle = state.flags.bigHallUnlocked ? '#38bdf8' : '#64748b';
+    ctx.fillRect(toX(12), toY(-8), toX(40) - toX(12), toY(18) - toY(-8));
+    ctx.strokeRect(toX(12), toY(-8), toX(40) - toX(12), toY(18) - toY(-8));
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillText(state.flags.bigHallUnlocked ? 'GROSSE HALLE' : 'GROSSE HALLE (GESPERRT)', toX(14), toY(-9.5));
+
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(toX(-16.2), toY(-23), toX(-7.8) - toX(-16.2), toY(-17.2) - toY(-23));
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillText('SHOP', toX(-14), toY(-24));
+
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(toX(factoryWorld.boreholePos.x), toY(factoryWorld.boreholePos.z), 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    for (const m of machines.values()) {
+      ctx.fillStyle = ITEMS[m.id] ? ITEMS[m.id].color : '#94a3b8';
+      ctx.fillRect(toX(m.gx) - 4, toY(m.gz) - 4, 8, 8);
+    }
+
+    for (const d of drones) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(toX(d.mesh.position.x), toY(d.mesh.position.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
+  }
+}
+
+function drawPlayerMarker(ctx, px, py) {
+  const dirX = -Math.sin(player.yaw);
+  const dirY = -Math.cos(player.yaw);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  const a = Math.atan2(dirY, dirX);
+  ctx.arc(px, py, 26, a - 0.5, a + 0.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#22c55e';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(px, py, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
+// ------------------------------------------------------------
+// Interaktions-Prüfung (Fadenkreuz & Taste E)
+// ------------------------------------------------------------
+
+function updateInteractionPrompt(dt) {
+  currentPrompt = null;
+  let showMeter = false;
+
+  if (state.phase === 'beach') {
+    if (!state.flags.foundStarter) {
+      const d = Math.hypot(player.pos.x - beachWorld.starterPos.x, player.pos.z - beachWorld.starterPos.z);
+      if (d < 3.4) {
+        currentPrompt = {
+          text: '[E] Glänzendes Messing-Relikt aufheben',
+          action: () => {
+            state.flags.foundStarter = true;
+            beachWorld.starterPickup.visible = false;
+            addItem('shiny_relic', 1);
+            audio.playPickup('relic');
+            showToast('Wow! Ein glänzendes Relikt im Sand gefunden!', 'ok');
+            showItemPopup('shiny_relic');
+            updateStoryProgress();
+            saveGame();
+          },
+        };
+      }
+    }
+
+    if (!currentPrompt) {
+      const dk = Math.hypot(player.pos.x - beachWorld.kioskPos.x, player.pos.z - (beachWorld.kioskPos.z + 1.4));
+      if (dk < 4.0) {
+        currentPrompt = {
+          text: '[E] Strand-Kiosk öffnen (Verkaufen & Detektor)',
+          action: () => openModal('shop'),
+        };
+      }
+    }
+
+    const held = getSelectedSlot();
+    const isDet = held && (held.id === 'detector_basic' || held.id === 'detector_pro');
+    if (isDet) {
+      const isPro = held.id === 'detector_pro';
+      const maxRange = isPro ? 15.0 : 10.5;
+      const digRange = isPro ? 3.1 : 2.3;
+
+      let bestDist = 999;
+      let bestIdx = -1;
+      for (let i = 0; i < buriedSpots.length; i++) {
+        const d = Math.hypot(player.pos.x - buriedSpots[i].x, player.pos.z - buriedSpots[i].z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+
+      const strength = Math.max(0, Math.min(1, 1 - bestDist / maxRange));
+      state.detectorStrength = strength;
+      showMeter = true;
+      el.toolMeterTitle.textContent = isPro ? 'Profi-Detektor' : 'Metalldetektor';
+      el.toolMeterPct.textContent = `${Math.round(strength * 100)} %`;
+      el.toolMeterFill.style.width = `${Math.round(strength * 100)}%`;
+
+      if (handModel && handModel.userData && handModel.userData.ledMat) {
+        const col = strength > 0.75 ? 0xef4444 : strength > 0.35 ? 0xf59e0b : 0x22c55e;
+        handModel.userData.ledMat.color.setHex(col);
+        handModel.userData.ledMat.emissive.setHex(col);
+        handModel.userData.ledMat.emissiveIntensity = 1.0 + strength * 2.2;
+      }
+
+      detectorBeepCd -= dt;
+      if (strength > 0.08 && detectorBeepCd <= 0 && activeModal === null) {
+        audio.playDetectorBeep(strength, isPro);
+        detectorBeepCd = Math.max(0.11, 0.92 - strength * 0.8);
+      }
+
+      if (!currentPrompt && bestIdx !== -1 && bestDist <= digRange) {
+        currentPrompt = {
+          text: '[E] / Klick — Hier im Sand graben!',
+          action: () => digAtSpot(bestIdx, isPro),
+        };
+      }
+    }
+  } else {
+    const dTerm = Math.hypot(player.pos.x - factoryWorld.drillTerminalPos.x, player.pos.z - factoryWorld.drillTerminalPos.z);
+    const dHole = Math.hypot(player.pos.x - factoryWorld.boreholePos.x, player.pos.z - factoryWorld.boreholePos.z);
+    const dShip = Math.hypot(player.pos.x - factoryWorld.shippingPos.x, player.pos.z - factoryWorld.shippingPos.z);
+    const dBench = Math.hypot(player.pos.x - factoryWorld.workbenchPos.x, player.pos.z - factoryWorld.workbenchPos.z);
+    const dShop = Math.hypot(player.pos.x - factoryWorld.shopCounterPos.x, player.pos.z - factoryWorld.shopCounterPos.z);
+
+    if (dHole < 7.0) {
+      showMeter = true;
+      const layer = BOREHOLE_LAYERS[state.borehole.layerIndex] || BOREHOLE_LAYERS[0];
+      const rem = state.borehole.layerRemaining[state.borehole.layerIndex] || 0;
+      const pct = Math.round((rem / layer.reserve) * 100);
+      el.toolMeterTitle.textContent = `${layer.name} (${state.borehole.depth.toFixed(1)} m)`;
+      el.toolMeterPct.textContent = `Lose: ${state.borehole.exposedScrap}`;
+      el.toolMeterFill.style.width = `${pct}%`;
+    }
+
+    if (dTerm < 3.0) {
+      currentPrompt = {
+        text: '[E] Haupt-Bohrer starten (tiefer bohren)',
+        action: () => runDrillCycle(1.0, false),
+      };
+    } else if (dShop < 4.5) {
+      currentPrompt = {
+        text: '[E] SCRAP-TECH SHOP öffnen',
+        action: () => openModal('shop'),
+      };
+    } else if (dBench < 3.2) {
+      currentPrompt = {
+        text: '[E] Drohnen-Werkbank öffnen',
+        action: () => openModal('bench'),
+      };
+    } else if (dShip < 3.2) {
+      const s = getSellableSummary();
+      currentPrompt = {
+        text: s.pieces > 0 ? `[E] Versandkiste: ${s.pieces} Teile verkaufen (+${s.total} €)` : '[E] Versandkiste (Schrott zum Verkaufen mitbringen)',
+        action: () => sellAllRelicsAndScrap(false),
+      };
+    } else {
+      let nearItemIdx = -1;
+      let nearItemDist = 2.6;
+      for (let i = 0; i < worldItems.length; i++) {
+        const d = Math.hypot(player.pos.x - worldItems[i].pos.x, player.pos.z - worldItems[i].pos.z);
+        if (d < nearItemDist) {
+          nearItemDist = d;
+          nearItemIdx = i;
+        }
+      }
+      if (nearItemIdx !== -1) {
+        const item = worldItems[nearItemIdx];
+        const def = ITEMS[item.id];
+        currentPrompt = {
+          text: `[E] ${def ? def.name : item.id} aufheben`,
+          action: () => {
+            if (addItem(item.id, 1)) {
+              factoryWorld.scene.remove(item.mesh);
+              worldItems.splice(nearItemIdx, 1);
+              state.stats.scrapCollected++;
+              audio.playPickup(def ? def.category : 'scrap');
+            }
+          },
+        };
+      } else if (dHole < 4.4) {
+        currentPrompt = {
+          text:
+            state.borehole.exposedScrap > 0
+              ? `[E] Schrott von Hand aus dem Bohrloch ziehen (${state.borehole.exposedScrap} lose)`
+              : '[E] Loch leer — Geh ans Bohrer-Terminal links zum Weiterbohren!',
+          action: () => {
+            if (state.borehole.exposedScrap > 0) {
+              const id = pullLootFromBorehole();
+              if (id && addItem(id, 1)) {
+                state.stats.scrapCollected++;
+                const def = ITEMS[id];
+                audio.playPickup(def ? def.category : 'scrap');
+                showToast(`Aus dem Loch geholt: ${def ? def.name : id}`, 'ok');
+              }
+            } else {
+              runDrillCycle(1.0, false);
+            }
+          },
+        };
+      }
+    }
+  }
+
+  el.toolMeter.classList.toggle('visible', showMeter);
+  if (currentPrompt && activeModal === null) {
+    el.prompt.textContent = currentPrompt.text;
+    el.prompt.classList.add('visible');
+    el.crosshair.classList.add('active');
+  } else {
+    el.prompt.classList.remove('visible');
+    el.crosshair.classList.remove('active');
+  }
+}
+
+// ------------------------------------------------------------
+// Bewegung & Kollisionen
+// ------------------------------------------------------------
+
+function collidesAt(x, z) {
+  const r = player.radius;
+  for (const c of activeWorld.colliders) {
+    if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function updatePlayer(dt) {
+  if (activeModal !== null) return;
+
+  let mx = 0;
+  let mz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) mz += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+
+  const moving = mx !== 0 || mz !== 0;
+  const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && moving && state.stamina > 2;
+  if (wantsSprint) {
+    state.stamina = Math.max(0, state.stamina - dt * 26);
+  } else {
+    state.stamina = Math.min(100, state.stamina + dt * 18);
+  }
+  el.staminaFill.style.width = `${Math.round(state.stamina)}%`;
+
+  const targetFov = wantsSprint ? 79 : 72;
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+    camera.updateProjectionMatrix();
+  }
+
+  const speed = wantsSprint ? 9.2 : 5.6;
+  if (moving) {
+    const len = Math.hypot(mx, mz) || 1;
+    mx /= len;
+    mz /= len;
+    const fwdX = -Math.sin(player.yaw);
+    const fwdZ = -Math.cos(player.yaw);
+    const rightX = Math.cos(player.yaw);
+    const rightZ = -Math.sin(player.yaw);
+
+    const dx = (fwdX * mz + rightX * mx) * speed * dt;
+    const dz = (fwdZ * mz + rightZ * mx) * speed * dt;
+
+    const nx = Math.max(activeWorld.playerBounds.minX, Math.min(activeWorld.playerBounds.maxX, player.pos.x + dx));
+    if (!collidesAt(nx, player.pos.z)) player.pos.x = nx;
+
+    const nz = Math.max(activeWorld.playerBounds.minZ, Math.min(activeWorld.playerBounds.maxZ, player.pos.z + dz));
+    if (!collidesAt(player.pos.x, nz)) player.pos.z = nz;
+  }
+
+  const surf = state.phase === 'beach' ? beachWorld.getSurface(player.pos.x, player.pos.z) : { y: 0, surface: 'concrete' };
+  const floorY = surf.y + player.eyeHeight;
+
+  player.velY -= 21 * dt;
+  player.pos.y += player.velY * dt;
+  if (player.pos.y <= floorY) {
+    player.pos.y = floorY;
+    player.velY = 0;
+    player.onGround = true;
+  }
+
+  if (moving && player.onGround) {
+    player.bobPhase += dt * (wantsSprint ? 13 : 8.5);
+    audio.playStep(surf.surface, wantsSprint);
+  }
+  const bobY = moving && player.onGround ? Math.sin(player.bobPhase) * 0.045 : 0;
+
+  camera.position.set(player.pos.x, player.pos.y + bobY, player.pos.z);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  if (handModel) {
+    if (handSwing > 0) handSwing = Math.max(0, handSwing - dt * 3.8);
+    handAnchor.position.y = Math.sin(player.bobPhase) * (moving ? 0.014 : 0) - Math.sin(handSwing * Math.PI) * 0.14;
+    handAnchor.rotation.x = -Math.sin(handSwing * Math.PI) * 0.45;
+  }
+}
+
+// ------------------------------------------------------------
+// Speichern & Laden (localStorage)
+// ------------------------------------------------------------
+
+function saveGame() {
+  try {
+    const payload = {
+      state,
+      machines: Array.from(machines.values()).map((m) => ({
+        id: m.id,
+        gx: m.gx,
+        gz: m.gz,
+        rot: m.rot,
+      })),
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  } catch (err) {
+    // Ignorieren, falls Speicher blockiert
+  }
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || !data.state) return false;
+
+    state = Object.assign(createInitialState(), data.state);
+    state.flags = Object.assign(createInitialState().flags, data.state.flags || {});
+    state.stats = Object.assign(createInitialState().stats, data.state.stats || {});
+    state.borehole = Object.assign(createInitialState().borehole, data.state.borehole || {});
+
+    if (state.flags.foundStarter) beachWorld.starterPickup.visible = false;
+
+    for (const m of data.machines || []) {
+      if (ITEMS[m.id] && ITEMS[m.id].placeable) {
+        placeMachineAt(m.id, m.gx, m.gz, m.rot, true);
+      }
+    }
+    for (let i = 0; i < (state.stats.dronesCount || 0); i++) {
+      spawnDroneEntity(i);
+    }
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function resetGame() {
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+}
+
+// ------------------------------------------------------------
+// Eingaben & Events
+// ------------------------------------------------------------
+
+function requestLock() {
+  try {
+    if (el.canvas && el.canvas.requestPointerLock) {
+      el.canvas.requestPointerLock();
+    }
+  } catch (err) {
+    // Fallback per Maus-Ziehen bleibt aktiv
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === el.canvas;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (activeModal !== null) return;
+  if (pointerLocked) {
+    player.yaw -= e.movementX * 0.0022;
+    player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - e.movementY * 0.0022));
+  } else if (mouseDragging) {
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    player.yaw -= dx * 0.004;
+    player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - dy * 0.004));
+  }
+});
+
+el.canvas.addEventListener('mousedown', (e) => {
+  if (activeModal !== null) return;
+  audio.unlock();
+
+  if (e.button === 0) {
+    if (!pointerLocked) {
+      requestLock();
+      mouseDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    }
+
+    const slot = getSelectedSlot();
+    if (state.phase === 'factory' && slot && ITEMS[slot.id] && ITEMS[slot.id].placeable) {
+      if (ghostPos.valid) {
+        placeMachineAt(slot.id, ghostPos.gx, ghostPos.gz, ghostRot, false);
+      } else {
+        audio.playError();
+        showToast('Hier nicht platzierbar! (Bohranlagen müssen nah ans Bohrloch)', 'bad');
+      }
+    } else if (state.phase === 'beach' && currentPrompt && slot && (slot.id === 'detector_basic' || slot.id === 'detector_pro')) {
+      currentPrompt.action();
+    }
+  } else if (e.button === 2 && state.phase === 'factory') {
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const hit = raycaster.ray.intersectPlane(groundPlane, rayHit);
+    if (hit && hit.distanceTo(player.pos) <= 10) {
+      const g = WORLD_CONFIG.gridSize;
+      const gx = Math.round(hit.x / g) * g;
+      const gz = Math.round(hit.z / g) * g;
+      removeMachineAt(gx, gz);
+    }
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  mouseDragging = false;
+});
+el.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+window.addEventListener('wheel', (e) => {
+  if (activeModal !== null) return;
+  selectHotbarSlot(state.selectedSlot + (e.deltaY > 0 ? 1 : -1));
+});
+
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+
+  if (e.code === 'Escape' && activeModal !== null && activeModal !== 'start') {
+    closeAllModals();
+    return;
+  }
+  if (e.code === 'Tab' || e.code === 'KeyI') {
+    e.preventDefault();
+    if (activeModal === 'inv') closeAllModals();
+    else if (activeModal === null) openModal('inv');
+    return;
+  }
+  if (e.code === 'KeyM') {
+    e.preventDefault();
+    if (activeModal === 'menu') closeAllModals();
+    else if (activeModal === null) openModal('menu');
+    return;
+  }
+  if (activeModal !== null) return;
+
+  if (e.code === 'Space' && player.onGround) {
+    player.velY = 7.6;
+    player.onGround = false;
+    audio.playJump();
+  }
+  if (e.code === 'KeyE' && currentPrompt) {
+    currentPrompt.action();
+  }
+  if (e.code === 'KeyR') {
+    ghostRot = (ghostRot + 1) % 4;
+    audio.playRotate();
+  }
+  if (e.code === 'KeyN') {
+    const m = audio.toggleMute();
+    showToast(m ? 'Ton stummgeschaltet' : 'Ton aktiviert', '');
+  }
+  if (e.code === 'KeyG') {
+    bloomEnabled = !bloomEnabled;
+    showToast(bloomEnabled ? 'Grafik: Kino-Bloom AN' : 'Grafik: Performance-Modus (Bloom AUS)', '');
+  }
+  if (e.code.startsWith('Digit')) {
+    const n = Number(e.code.replace('Digit', ''));
+    selectHotbarSlot(n === 0 ? 9 : n - 1);
+  }
+});
+
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+el.btnStartPlay.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  closeAllModals(false);
+});
+el.btnStartReset.addEventListener('click', resetGame);
+el.invClose.addEventListener('click', () => closeAllModals());
+el.menuClose.addEventListener('click', () => closeAllModals());
+el.shopClose.addEventListener('click', () => closeAllModals());
+el.benchClose.addEventListener('click', () => closeAllModals());
+el.tabMap.addEventListener('click', () => {
+  audio.playClick();
+  setMenuTab('map');
+});
+el.tabQuests.addEventListener('click', () => {
+  audio.playClick();
+  setMenuTab('quests');
+});
+
+el.btnTravelPhase.addEventListener('click', () => {
+  audio.playClick();
+  const next = state.phase === 'beach' ? 'factory' : 'beach';
+  closeAllModals(true);
+  switchPhase(next, true);
+  audio.setAmbientPaused(false);
+  requestLock();
+  saveGame();
+});
+
+el.btnCraftDrone.addEventListener('click', () => {
+  for (const [id, need] of Object.entries(DRONE_RECIPE)) {
+    if (countItem(id) < need) {
+      audio.playError();
+      return;
+    }
+  }
+  for (const [id, need] of Object.entries(DRONE_RECIPE)) removeItem(id, need);
+  spawnDroneEntity(drones.length);
+  state.stats.dronesCount = drones.length;
+  state.flags.builtDrone = true;
+  audio.playDroneBuilt();
+  showToast('Eigene 3D-Lieferdrohne gestartet! Sie liefert fertige Aufträge automatisch aus.', 'ok');
+  renderWorkbenchModal();
+  updateStoryProgress();
+  saveGame();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ------------------------------------------------------------
+// Initialisierung & Haupt-Game-Loop
+// ------------------------------------------------------------
+
+initBuriedSpots();
+const hasSave = loadGame();
+el.btnStartReset.style.display = hasSave ? 'inline-block' : 'none';
+el.btnStartPlay.textContent = hasSave ? 'Weiterspielen' : 'Abenteuer am Strand starten';
+
+switchPhase(state.phase, true);
+el.moneyVal.textContent = `${state.money.toLocaleString('de-DE')} €`;
+refreshHotbarUI();
+updateHandViewModel();
+updateStoryProgress(true);
+openModal('start');
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+  const elapsed = clock.elapsedTime;
+
+  updatePlayer(dt);
+
+  if (state.phase === 'beach') {
+    beachWorld.update(dt, elapsed);
+  } else {
+    if (drillAnim > 0) drillAnim = Math.max(0, drillAnim - dt * 1.4);
+    factoryWorld.update(dt, elapsed, state.flags.bigHallUnlocked, drillAnim);
+    updateFactoryMachines(dt, elapsed);
+    updateDrones(dt, elapsed);
+    updateGhostPreview();
+  }
+
+  for (let i = popEffects.length - 1; i >= 0; i--) {
+    const p = popEffects[i];
+    p.age += dt;
+    p.mesh.position.y = p.startY + p.age * 1.15;
+    p.mesh.rotation.y += dt * 4.5;
+    const sc = Math.max(0.01, 1 - p.age / 1.1);
+    p.mesh.scale.setScalar(sc);
+    if (p.age >= 1.1) {
+      p.sceneRef.remove(p.mesh);
+      popEffects.splice(i, 1);
+    }
+  }
+
+  updateInteractionPrompt(dt);
+
+  if (activeModal === 'menu' && activeMenuTab === 'map') {
+    drawLiveMap();
+  }
+
+  autoSaveTimer += dt;
+  if (autoSaveTimer >= 12) {
+    autoSaveTimer = 0;
+    if (activeModal !== 'start') saveGame();
+  }
+
+  if (composer && bloomEnabled) {
+    composer.render();
+  } else {
+    renderer.render(activeWorld.scene, camera);
+  }
+}
+
+animate();
