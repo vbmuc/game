@@ -23,7 +23,6 @@
 
     <!-- Oben links: Kontostand, Phase, Sprint-Ausdauer -->
     <div id="stats-bar">
-      <div id="money-val" class="stat-money">0 €</div>
       <div id="phase-val" class="stat-phase">Strand · Schatzsuche</div>
       <div class="bar-track" title="Sprint-Ausdauer">
         <div id="stamina-fill"></div>
@@ -36,13 +35,11 @@
       <div id="objective-text">Etwas Goldenes glitzert im Sand vor dir! Geh hin und hebe es mit [E] auf.</div>
     </div>
 
-    <!-- Oben rechts: Kurzsteuerung -->
-    <div id="hints">
-      <div><b>WASD</b> Laufen · <b>Shift</b> Sprint · <b>Space</b> Springen</div>
-      <div><b>E</b> Interagieren / Graben · <b>1–0</b> Hotbar</div>
-      <div><b>R</b> Maschine drehen · <b>Rechtsklick</b> Abbauen</div>
-      <div><b>Tab / I</b> Inventar · <b>M</b> Karte &amp; Aufträge</div>
-      <div><b>N</b> Ton an/aus · <b>G</b> Grafik-Bloom an/aus</div>
+    <!-- Unten rechts: Kontostand -->
+    <div id="money-box">
+      <span>Kontostand</span>
+      <div id="money-val" class="stat-money">0 €</div>
+      <small>[M] Karte &amp; Steuerung</small>
     </div>
 
     <!-- Links unten: Metalldetektor-Signal / Bohrloch-Tiefe -->
@@ -114,16 +111,38 @@
   <div id="menu-modal" class="modal-backdrop">
     <div class="modal-panel">
       <div class="modal-header">
-        <h2>Zentrale · Karte &amp; Aufträge</h2>
+        <h2>Zentrale</h2>
         <button id="menu-close" class="close-btn">Schließen [Esc]</button>
       </div>
       <div class="tab-row">
         <button id="tab-map" class="tab-btn active">Live-Karte</button>
         <button id="tab-quests" class="tab-btn">Ziele &amp; Aufträge</button>
+        <button id="tab-controls" class="tab-btn">Steuerung &amp; Einstellungen</button>
         <button id="btn-travel-phase" class="btn-primary" style="margin-left:auto; display:none;">Reisen</button>
       </div>
       <div id="panel-map">
         <canvas id="map-canvas" width="760" height="400"></canvas>
+      </div>
+      <div id="panel-controls" style="display:none;">
+        <div class="settings-row">
+          <button id="set-sound" class="tab-btn">Ton: an</button>
+          <button id="set-bloom" class="tab-btn">Leuchteffekt: an</button>
+          <label>Maus-Tempo <input id="set-sens" type="range" min="0.4" max="2" step="0.1" value="1"></label>
+        </div>
+        <div class="key-grid">
+          <div class="key-row"><kbd>W A S D</kbd><span>Laufen (auch Pfeiltasten)</span></div>
+          <div class="key-row"><kbd>Shift</kbd><span>Sprinten</span></div>
+          <div class="key-row"><kbd>Leertaste</kbd><span>Springen</span></div>
+          <div class="key-row"><kbd>E</kbd><span>Benutzen, aufheben, graben</span></div>
+          <div class="key-row"><kbd>Linksklick</kbd><span>Graben / Maschine aufstellen</span></div>
+          <div class="key-row"><kbd>Rechtsklick</kbd><span>Maschine abbauen</span></div>
+          <div class="key-row"><kbd>R</kbd><span>Maschine drehen</span></div>
+          <div class="key-row"><kbd>1 – 0 / Mausrad</kbd><span>Gegenstand wählen</span></div>
+          <div class="key-row"><kbd>Tab / I</kbd><span>Inventar</span></div>
+          <div class="key-row"><kbd>M</kbd><span>Karte und Steuerung</span></div>
+          <div class="key-row"><kbd>N</kbd><span>Ton an/aus</span></div>
+          <div class="key-row"><kbd>G</kbd><span>Leuchteffekt an/aus</span></div>
+        </div>
       </div>
       <div id="panel-quests" style="display:none;">
         <div id="quests-list" style="display:flex; flex-direction:column; gap:10px;"></div>

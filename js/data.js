@@ -309,13 +309,13 @@ export const ITEMS = {
 
 // Wahrscheinlichkeits-Pool für Metalldetektor-Funde am Strand
 export const BEACH_FINDS = [
-  { id: 'old_coin', weight: 30, proWeight: 14 },
-  { id: 'eisen', weight: 22, proWeight: 8 },
-  { id: 'kupfer', weight: 20, proWeight: 18 },
-  { id: 'brass_compass', weight: 14, proWeight: 20 },
-  { id: 'platine', weight: 8, proWeight: 16 },
-  { id: 'silver_watch', weight: 5, proWeight: 14 },
-  { id: 'gold_turbo', weight: 1, proWeight: 10 },
+  { id: 'old_coin', weight: 30, proWeight: 4 },
+  { id: 'eisen', weight: 22, proWeight: 0 },
+  { id: 'kupfer', weight: 20, proWeight: 6 },
+  { id: 'brass_compass', weight: 14, proWeight: 22 },
+  { id: 'platine', weight: 8, proWeight: 10 },
+  { id: 'silver_watch', weight: 5, proWeight: 30 },
+  { id: 'gold_turbo', weight: 1, proWeight: 28 },
 ];
 
 // Endliche Erdschichten im Fabrik-Bohrloch (kein unendlicher Haufen mehr!)
@@ -417,7 +417,7 @@ export const SHOP_CATALOG = {
       price: WORLD_CONFIG.proDetectorCost,
       type: 'tool',
       once: true,
-      desc: 'Erhöht Scan-Radius und Chance auf Silber-Uhrwerke, Platinen & Turbinen.',
+      desc: 'Größerer Radius und viel wertvollere Funde: vor allem Kompasse, Silber-Uhrwerke und Gold-Turbinen.',
     },
     {
       id: 'buy_factory_license',

@@ -95,6 +95,7 @@ const el = {
 const renderer = new THREE.WebGLRenderer({
   canvas: el.canvas,
   antialias: true,
+  alpha: true,
   powerPreference: 'high-performance',
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -112,6 +113,44 @@ const textures = createPBRTextures();
 const pmrem = new THREE.PMREMGenerator(renderer);
 setItemEnvMap(pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture);
 pmrem.dispose();
+
+// Inventar-Bilder einmalig aus den 3D-Modellen rendern
+const iconImages = {};
+function renderIcons() {
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x50586a, 1.6));
+  const key = new THREE.DirectionalLight(0xfff2dd, 2.4);
+  key.position.set(2, 4, 3);
+  scene.add(key);
+  renderer.setPixelRatio(1);
+  renderer.setSize(160, 160, false);
+  renderer.setClearColor(0x000000, 0);
+  for (const id of Object.keys(ITEMS)) {
+    const model = createItemModel(id, textures);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3()).length();
+    const dist = size * 1.75;
+    cam.position.set(center.x + dist * 0.6, center.y + dist * 0.55, center.z + dist * 0.6);
+    cam.lookAt(center);
+    scene.add(model);
+    renderer.render(scene, cam);
+    iconImages[id] = el.canvas.toDataURL('image/png');
+    scene.remove(model);
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+try {
+  renderIcons();
+} catch (err) {
+  // Dann bleiben die gezeichneten Symbole
+}
+
+function itemIcon(id) {
+  return iconImages[id] ? `<img class="item-img" src="${iconImages[id]}" alt="">` : getItemIcon(id);
+}
 const beachWorld = buildBeachWorld(textures);
 const factoryWorld = buildFactoryWorld(textures, renderer);
 factoryWorld.scene.position.set(0, 0, 0);
@@ -187,6 +226,13 @@ let lastShipToastTs = 0;
 let popupTimeout = null;
 let digging = null;
 let digCooldown = 0;
+let soundMuted = false;
+let mouseSpeed = 1;
+try {
+  mouseSpeed = Number(localStorage.getItem('scrapsort_mouse')) || 1;
+} catch (err) {
+  // Speicher blockiert
+}
 const particles = createParticles();
 const updateClouds = createClouds(beachWorld.scene);
 const marker = createMarker();
@@ -428,7 +474,7 @@ function refreshHotbarUI() {
       const def = ITEMS[slot.id];
       div.innerHTML = `
         <span class="slot-key">${keyLabel}</span>
-        <div class="slot-icon">${getItemIcon(slot.id)}</div>
+        <div class="slot-icon">${itemIcon(slot.id)}</div>
         <span class="slot-name">${def.shortName}</span>
         ${slot.count > 1 ? `<span class="slot-count">${slot.count}</span>` : ''}
       `;
@@ -1198,12 +1244,14 @@ function renderInventoryModal() {
     arr.forEach((slot, idx) => {
       const div = document.createElement('div');
       const isSel = invSelection && invSelection.area === area && invSelection.index === idx;
-      div.className = `inv-slot${isSel ? ' selected' : ''}`;
+      const value = slot && ITEMS[slot.id] ? ITEMS[slot.id].value : 0;
+      div.className = `inv-slot${isSel ? ' selected' : ''}${value >= 90 ? ' rare-2' : value >= 40 ? ' rare-1' : ''}`;
       if (slot && ITEMS[slot.id]) {
         const def = ITEMS[slot.id];
         div.innerHTML = `
-          <div class="slot-icon">${getItemIcon(slot.id)}</div>
+          <div class="slot-icon">${itemIcon(slot.id)}</div>
           <span class="slot-name">${def.shortName}</span>
+          ${def.value > 0 ? `<span class="slot-value">${def.value} €</span>` : ''}
           ${slot.count > 1 ? `<span class="slot-count">${slot.count}</span>` : ''}
         `;
         div.title = `${def.name}: ${def.desc}`;
@@ -1276,7 +1324,7 @@ function renderShopModal() {
     card.className = locked ? 'shop-card locked' : 'shop-card';
     card.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px;">
-        ${offer.itemId ? `<div class="slot-icon">${getItemIcon(offer.itemId)}</div>` : ''}
+        ${offer.itemId ? `<div class="slot-icon">${itemIcon(offer.itemId)}</div>` : ''}
         <h3>${offer.name}</h3>
       </div>
       <p>${offer.desc}</p>
@@ -1356,7 +1404,7 @@ function renderWorkbenchModal() {
     card.className = 'shop-card';
     card.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px;">
-        <div class="slot-icon">${getItemIcon(id)}</div>
+        <div class="slot-icon">${itemIcon(id)}</div>
         <div>
           <h3>${def.name}</h3>
           <p style="color:${have >= need ? '#4ade80' : '#f87171'}; font-weight:700;">${have} / ${need} vorhanden</p>
@@ -1372,7 +1420,14 @@ function renderWorkbenchModal() {
 function setMenuTab(tab) {
   activeMenuTab = tab;
   el.tabMap.classList.toggle('active', tab === 'map');
+  // Ziele & Aufträge erst mit der Fabrik
+  if (tab === 'quests' && !state.flags.factoryUnlocked) tab = 'map';
+  activeMenuTab = tab;
+  el.tabQuests.style.display = state.flags.factoryUnlocked ? 'inline-block' : 'none';
   el.tabQuests.classList.toggle('active', tab === 'quests');
+  document.getElementById('tab-controls').classList.toggle('active', tab === 'controls');
+  document.getElementById('panel-controls').style.display = tab === 'controls' ? 'block' : 'none';
+  updateSettingsUI();
   el.panelMap.style.display = tab === 'map' ? 'block' : 'none';
   el.panelQuests.style.display = tab === 'quests' ? 'block' : 'none';
 
@@ -1381,7 +1436,24 @@ function setMenuTab(tab) {
     state.phase === 'beach' ? 'Zur Fabrikhalle reisen' : 'Zurück zum Strand reisen';
 
   if (tab === 'map') drawLiveMap();
-  else renderQuestsPanel();
+  else if (tab === 'quests') renderQuestsPanel();
+}
+
+function updateSettingsUI() {
+  document.getElementById('set-bloom').textContent = `Leuchteffekt: ${bloomEnabled ? 'an' : 'aus'}`;
+  document.getElementById('set-sound').textContent = `Ton: ${soundMuted ? 'aus' : 'an'}`;
+}
+
+function toggleSound() {
+  soundMuted = audio.toggleMute();
+  updateSettingsUI();
+  showToast(soundMuted ? 'Ton stummgeschaltet' : 'Ton aktiviert', '');
+}
+
+function toggleBloom() {
+  bloomEnabled = !bloomEnabled;
+  updateSettingsUI();
+  showToast(bloomEnabled ? 'Leuchteffekt an' : 'Leuchteffekt aus (schneller)', '');
 }
 
 function renderQuestsPanel() {
@@ -1428,90 +1500,149 @@ function renderQuestsPanel() {
   }
 }
 
+function mapBox(ctx, x, y, w, h, fill, stroke) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 8);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = stroke;
+  ctx.stroke();
+}
+
+function mapDot(ctx, x, y, r, fill) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function mapLabel(ctx, text, x, y) {
+  ctx.font = 'bold 12px -apple-system, Segoe UI, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 16;
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 10, w, 20, 10);
+  ctx.fill();
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(text, x, y + 1);
+}
+
+// Feste Zufallszahl, damit die Kartendeko nicht flackert
+function mapNoise(i) {
+  const v = Math.sin(i * 127.1) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+function mapTree(ctx, x, y, r) {
+  mapDot(ctx, x + 3, y + 3, r, 'rgba(0,0,0,0.25)');
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    ctx.fillStyle = i % 2 ? '#2f7d3f' : '#3f9a4e';
+    ctx.beginPath();
+    ctx.ellipse(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, r * 0.7, r * 0.28, a, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  mapDot(ctx, x, y, r * 0.22, '#6b4a2b');
+}
+
 function drawLiveMap() {
   const ctx = el.mapCanvas.getContext('2d');
   const w = el.mapCanvas.width;
   const h = el.mapCanvas.height;
   ctx.clearRect(0, 0, w, h);
+  const gradient = (y0, y1, a, b) => {
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, a);
+    g.addColorStop(1, b);
+    return g;
+  };
 
   if (state.phase === 'beach') {
-    const toX = (x) => ((x + 75) / 150) * w;
-    const toY = (z) => ((z + 18) / 98) * h;
+    const toX = (x) => ((x + 82) / 164) * w;
+    const toY = (z) => ((z + 20) / 106) * h;
+    const shore = toY(-2);
 
-    ctx.fillStyle = '#0369a1';
-    ctx.fillRect(0, 0, w, toY(-2));
-    ctx.fillStyle = '#c2a673';
-    ctx.fillRect(0, toY(-2), w, h - toY(-2));
-
-    ctx.fillStyle = '#78502b';
-    ctx.fillRect(toX(-9.7), toY(-15), toX(-6.3) - toX(-9.7), toY(3) - toY(-15));
-
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(toX(7.2), toY(5.3), toX(12.8) - toX(7.2), toY(9.7) - toY(5.3));
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillText('STRAND-KIOSK', toX(6.4), toY(4.4));
-
-    if (!state.flags.foundStarter) {
-      ctx.fillStyle = '#facc15';
+    ctx.fillStyle = gradient(0, shore, '#05557f', '#2bb4d6');
+    ctx.fillRect(0, 0, w, shore);
+    ctx.fillStyle = gradient(shore, h, '#f4deaa', '#d9b978');
+    ctx.fillRect(0, shore, w, h - shore);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    for (let row = 0; row < 3; row++) {
+      ctx.lineWidth = 3 - row;
       ctx.beginPath();
-      ctx.arc(toX(beachWorld.starterPos.x), toY(beachWorld.starterPos.z), 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillText('Glitzernder Fund', toX(beachWorld.starterPos.x) + 10, toY(beachWorld.starterPos.z) + 4);
+      for (let x = 0; x <= w; x += 10) ctx.lineTo(x, shore - row * 14 + Math.sin(x * 0.05 + row * 2 + performance.now() * 0.002) * 3);
+      ctx.stroke();
     }
 
+    // Palmenwald rundherum
+    for (let i = 0; i < 230; i++) {
+      const side = i % 3;
+      const x = side === 0 ? mapNoise(i) * w : side === 1 ? mapNoise(i) * toX(-72) : toX(72) + mapNoise(i) * (w - toX(72));
+      const y = side === 0 ? toY(75) + mapNoise(i + 9) * (h - toY(75)) : shore + 10 + mapNoise(i + 5) * (h - shore);
+      mapTree(ctx, x, y, 8 + mapNoise(i + 2) * 5);
+    }
+
+    mapBox(ctx, toX(-9.7), toY(-15), toX(-6.3) - toX(-9.7), toY(3) - toY(-15), '#9a6a3f', '#5c3d22');
+    mapBox(ctx, toX(5), toY(5), toX(15) - toX(5), toY(11) - toY(5), '#1d8fc4', '#f8fafc');
+    mapLabel(ctx, 'STRAND-KIOSK', toX(10), toY(14.5));
+    mapLabel(ctx, 'STEG', toX(-8), toY(-17));
+
+    if (!state.flags.foundStarter) {
+      mapDot(ctx, toX(beachWorld.starterPos.x), toY(beachWorld.starterPos.z), 7, '#facc15');
+      mapLabel(ctx, 'Glitzernder Fund', toX(beachWorld.starterPos.x), toY(beachWorld.starterPos.z) - 18);
+    }
     drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
   } else {
     const toX = (x) => ((x + 45) / 92) * w;
     const toY = (z) => ((z + 44) / 76) * h;
+    const area = (x1, z1, x2, z2, fill, stroke) => mapBox(ctx, toX(x1), toY(z1), toX(x2) - toX(x1), toY(z2) - toY(z1), fill, stroke);
 
-    ctx.fillStyle = '#182230';
+    ctx.fillStyle = gradient(0, h, '#22362a', '#16241d');
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#2c3340';
+    for (let i = 0; i < 90; i++) {
+      const x = mapNoise(i) * w;
+      const y = mapNoise(i + 31) * h;
+      if (x < toX(-28) || x > toX(43) || y > toY(23)) mapTree(ctx, x, y, 8);
+    }
+    ctx.fillStyle = '#2b303a';
     ctx.fillRect(0, toY(-43), w, toY(-32) - toY(-43));
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('HAUPTSTRASSE', 16, toY(-37));
-
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2;
-    ctx.fillRect(toX(-12), toY(-8), toX(12) - toX(-12), toY(16) - toY(-8));
-    ctx.strokeRect(toX(-12), toY(-8), toX(12) - toX(-12), toY(16) - toY(-8));
-    ctx.fillStyle = '#fef08a';
-    ctx.fillText('START-WERKSTATT', toX(-10.5), toY(-9.5));
-
-    ctx.fillStyle = state.flags.bigHallUnlocked ? '#1e3a5f' : 'rgba(71,85,105,0.35)';
-    ctx.strokeStyle = state.flags.bigHallUnlocked ? '#38bdf8' : '#64748b';
-    ctx.fillRect(toX(12), toY(-8), toX(40) - toX(12), toY(18) - toY(-8));
-    ctx.strokeRect(toX(12), toY(-8), toX(40) - toX(12), toY(18) - toY(-8));
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillText(state.flags.bigHallUnlocked ? 'GROSSE HALLE' : 'GROSSE HALLE (GESPERRT)', toX(14), toY(-9.5));
-
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(toX(-16.2), toY(-23), toX(-7.8) - toX(-16.2), toY(-17.2) - toY(-23));
-    ctx.fillStyle = '#fef9c3';
-    ctx.fillText('SHOP', toX(-14), toY(-24));
-
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = '#f59e0b';
+    ctx.setLineDash([16, 14]);
     ctx.beginPath();
-    ctx.arc(toX(factoryWorld.boreholePos.x), toY(factoryWorld.boreholePos.z), 13, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(0, toY(-37.5));
+    ctx.lineTo(w, toY(-37.5));
     ctx.stroke();
+    ctx.setLineDash([]);
 
+    area(-12, -8, 12, 16, gradient(toY(-8), toY(16), '#4b5567', '#323a49'), '#f59e0b');
+    const open = state.flags.bigHallUnlocked;
+    area(12, -8, 40, 18, open ? gradient(toY(-8), toY(18), '#2f5580', '#1e3a5f') : 'rgba(30,36,48,0.85)', open ? '#38bdf8' : '#64748b');
+    area(-16.2, -23, -7.8, -17.2, '#b45309', '#fde68a');
+    mapLabel(ctx, 'WERKSTATT', toX(0), toY(-10.5));
+    mapLabel(ctx, open ? 'GROSSE HALLE' : 'GROSSE HALLE (zu)', toX(26), toY(-10.5));
+    mapLabel(ctx, 'SHOP', toX(-12), toY(-25.5));
+
+    mapDot(ctx, toX(factoryWorld.boreholePos.x), toY(factoryWorld.boreholePos.z), 15, '#0b0f17');
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    for (const [pos, text] of [[factoryWorld.drillTerminalPos, 'Bohrer'], [factoryWorld.shippingPos, 'Versand'], [factoryWorld.workbenchPos, 'Werkbank']]) {
+      mapDot(ctx, toX(pos.x), toY(pos.z), 6, '#4ade80');
+      mapLabel(ctx, text, toX(pos.x), toY(pos.z) + 18);
+    }
     for (const m of machines.values()) {
-      ctx.fillStyle = ITEMS[m.id] ? ITEMS[m.id].color : '#94a3b8';
-      ctx.fillRect(toX(m.gx) - 4, toY(m.gz) - 4, 8, 8);
+      mapBox(ctx, toX(m.gx) - 5, toY(m.gz) - 5, 10, 10, ITEMS[m.id] ? ITEMS[m.id].color : '#94a3b8', '#0f172a');
     }
-
-    for (const d of drones) {
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(toX(d.mesh.position.x), toY(d.mesh.position.z), 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
+    for (const d of drones) mapDot(ctx, toX(d.mesh.position.x), toY(d.mesh.position.z), 5, '#38bdf8');
     drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
   }
 }
@@ -1741,7 +1872,11 @@ function updatePlayer(dt) {
 
   if (digging) mx = mz = 0;
   const moving = mx !== 0 || mz !== 0;
-  const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && moving && state.stamina > 2;
+  const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  // Außer Puste: erst Shift loslassen, dann darf wieder gesprintet werden
+  if (state.stamina <= 0) player.exhausted = true;
+  else if (!shift && state.stamina > 20) player.exhausted = false;
+  const wantsSprint = shift && moving && !player.exhausted;
   if (wantsSprint) {
     state.stamina = Math.max(0, state.stamina - dt * 26);
   } else {
@@ -1884,15 +2019,15 @@ document.addEventListener('pointerlockchange', () => {
 window.addEventListener('mousemove', (e) => {
   if (activeModal !== null) return;
   if (pointerLocked) {
-    player.yaw -= e.movementX * 0.0022;
-    player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - e.movementY * 0.0022));
+    player.yaw -= e.movementX * 0.0022 * mouseSpeed;
+    player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - e.movementY * 0.0022 * mouseSpeed));
   } else if (mouseDragging) {
     const dx = e.clientX - lastMouseX;
     const dy = e.clientY - lastMouseY;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
-    player.yaw -= dx * 0.004;
-    player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - dy * 0.004));
+    player.yaw -= dx * 0.004 * mouseSpeed;
+    player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - dy * 0.004 * mouseSpeed));
   }
 });
 
@@ -1974,14 +2109,8 @@ window.addEventListener('keydown', (e) => {
     ghostRot = (ghostRot + 1) % 4;
     audio.playRotate();
   }
-  if (e.code === 'KeyN') {
-    const m = audio.toggleMute();
-    showToast(m ? 'Ton stummgeschaltet' : 'Ton aktiviert', '');
-  }
-  if (e.code === 'KeyG') {
-    bloomEnabled = !bloomEnabled;
-    showToast(bloomEnabled ? 'Grafik: Kino-Bloom AN' : 'Grafik: Performance-Modus (Bloom AUS)', '');
-  }
+  if (e.code === 'KeyN') toggleSound();
+  if (e.code === 'KeyG') toggleBloom();
   if (e.code.startsWith('Digit') && !digging) {
     const n = Number(e.code.replace('Digit', ''));
     selectHotbarSlot(n === 0 ? 9 : n - 1);
@@ -2007,6 +2136,23 @@ el.tabMap.addEventListener('click', () => {
 el.tabQuests.addEventListener('click', () => {
   audio.playClick();
   setMenuTab('quests');
+});
+
+document.getElementById('tab-controls').addEventListener('click', () => {
+  audio.playClick();
+  setMenuTab('controls');
+});
+document.getElementById('set-sound').addEventListener('click', toggleSound);
+document.getElementById('set-bloom').addEventListener('click', toggleBloom);
+const sensInput = document.getElementById('set-sens');
+sensInput.value = mouseSpeed;
+sensInput.addEventListener('input', () => {
+  mouseSpeed = Number(sensInput.value);
+  try {
+    localStorage.setItem('scrapsort_mouse', mouseSpeed);
+  } catch (err) {
+    // Speicher blockiert
+  }
 });
 
 el.btnTravelPhase.addEventListener('click', () => {

@@ -519,3 +519,29 @@ html, body {
 .hot-slot.active { transform: translateY(-6px); }
 .toast { animation: slideIn 0.25s ease-out; }
 @keyframes slideIn { from { opacity: 0; transform: translateX(40px); } }
+
+/* Kontostand unten rechts, Meldungen oben rechts */
+#money-box { position: absolute; right: 16px; bottom: 16px; min-width: 190px; text-align: right; padding: 12px 18px; border-radius: 14px; background: linear-gradient(160deg, rgba(20, 60, 40, 0.88), var(--bg-glass)); border: 1px solid rgba(74, 222, 128, 0.45); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+#money-box span, #money-box small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+#money-box .stat-money { font-size: 28px; }
+#toasts { top: 16px; bottom: auto; }
+
+/* Steuerung & Einstellungen */
+.settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; font-size: 13px; font-weight: 700; }
+.key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.key-row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); font-size: 13px; }
+kbd { min-width: 112px; text-align: center; padding: 4px 8px; border-radius: 7px; background: #f8fafc; color: #111827; font-family: inherit; font-weight: 800; font-size: 12px; box-shadow: 0 3px 0 #94a3b8; }
+
+/* Inventar und Hotbar mit 3D-Bildern */
+.item-img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.55)); }
+.hot-slot .slot-icon { width: 46px; height: 44px; }
+.shop-card .slot-icon { width: 60px; height: 60px; flex: none; }
+.inv-grid { gap: 10px; }
+.inv-slot { background: radial-gradient(circle at 50% 35%, rgba(148, 163, 184, 0.22), rgba(15, 23, 42, 0.65)); border-width: 2px; transition: transform 0.12s; }
+.inv-slot:hover { transform: translateY(-3px) scale(1.04); }
+.inv-slot .slot-icon { width: 76%; height: 66%; }
+.inv-slot .slot-name { max-width: 100%; font-size: 11px; font-weight: 700; }
+.inv-slot .slot-count { top: 5px; right: 6px; bottom: auto; background: var(--accent); color: #111827; border-radius: 999px; padding: 1px 7px; }
+.inv-slot .slot-value { font-size: 10px; font-weight: 800; color: var(--ok); }
+.inv-slot.rare-1 { border-color: rgba(56, 189, 248, 0.7); }
+.inv-slot.rare-2 { border-color: #fbbf24; box-shadow: inset 0 0 18px rgba(251, 191, 36, 0.28); }

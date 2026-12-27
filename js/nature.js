@@ -237,6 +237,58 @@ export function decorateBeach(scene, { rnd, getHeight, colliders }) {
   scene.add(wreck);
   colliders.push({ minX: wx - 4.2, maxX: wx + 4.2, minZ: wz - 3.4, maxZ: wz + 3.4 });
 
+  // --- Dichter Wald hinter der Grenze, damit die Insel nicht einfach aufhört ---
+  const outside = () => {
+    for (;;) {
+      const x = (rnd() - 0.5) * 310;
+      const z = 1 + rnd() * 165;
+      if (Math.abs(x) > 73.5 || z > 77.5) return [x, z];
+    }
+  };
+  function place(inst, i, x, y, z, turn, scale) {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, turn, 0);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }
+  variants.forEach((v) => {
+    const count = 170;
+    const trunks = new THREE.InstancedMesh(v.trunk, trunkMat, count);
+    const tops = new THREE.InstancedMesh(v.crown, leafMat, count);
+    for (let i = 0; i < count; i++) {
+      const [x, z] = outside();
+      const y = getHeight(x, z) - 0.2;
+      const turn = rnd() * Math.PI * 2;
+      const s = 0.8 + rnd() * 0.7;
+      place(trunks, i, x, y, z, turn, s);
+      place(tops, i, x + Math.cos(turn) * v.lean * s, y + v.height * s, z - Math.sin(turn) * v.lean * s, turn, s);
+    }
+    scene.add(trunks, tops);
+  });
+  const bushGeo = crownGeometry(rnd);
+  bushGeo.scale(0.55, 0.55, 0.55);
+  const bushes = new THREE.InstancedMesh(bushGeo, leafMat, 900);
+  for (let i = 0; i < 900; i++) {
+    // Die ersten 300 Büsche stehen direkt an der Grenze
+    let [x, z] = outside();
+    if (i < 100) [x, z] = [-73.5 - rnd() * 3, rnd() * 78];
+    else if (i < 200) [x, z] = [73.5 + rnd() * 3, rnd() * 78];
+    else if (i < 300) [x, z] = [(rnd() - 0.5) * 150, 77.5 + rnd() * 3];
+    place(bushes, i, x, getHeight(x, z) + 0.35, z, rnd() * Math.PI * 2, 0.7 + rnd() * 0.8);
+  }
+  scene.add(bushes);
+
+  // Grüne Berge am Horizont
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x3f7a4a, roughness: 1 });
+  const hillGeo = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  for (const [x, z, r, h] of [[-150, 40, 45, 26], [-140, 120, 55, 34], [-70, 170, 60, 30], [20, 185, 70, 42], [105, 165, 55, 32], [150, 100, 50, 36], [152, 30, 40, 22]]) {
+    const hill = new THREE.Mesh(hillGeo, hillMat);
+    hill.position.set(x, -1, z);
+    hill.scale.set(r, h, r);
+    scene.add(hill);
+  }
+
   return (elapsed) => {
     for (const p of crowns) {
       p.crown.rotation.z = Math.sin(elapsed * 1.2 + p.phase) * 0.05;
