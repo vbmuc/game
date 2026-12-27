@@ -677,6 +677,7 @@ export function createFactory(cb) {
     aim.onFloor = false;
     aim.machine = null;
     if (!aim.active) return;
+    camera.updateMatrixWorld();
     raycaster.setFromCamera(screenCenter, camera);
     if (ray.intersectPlane(floorPlane, hit) && hit.distanceTo(ray.origin) <= REACH) {
       aim.onFloor = true;
@@ -1176,7 +1177,7 @@ export function createFactory(cb) {
     const id = cb.selected();
     const def = ITEMS[id];
     if (def?.placeable) {
-      if (!aim.onFloor) return `${def.name}: schau auf den Boden`;
+      if (!aim.onFloor) return `${def.name}: schau auf den Boden in deiner Nähe`;
       if (ghostReason) return ghostReason;
       const own = at(aim.gx, aim.gz);
       const mouse = id === 'conveyor' ? 'Linksklick halten und ziehen: Band legen' : own && own.id !== id ? 'Linksklick: Band ersetzen' : 'Linksklick bauen';
