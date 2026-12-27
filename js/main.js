@@ -2636,7 +2636,7 @@ const friends = setupFriends({
   scene: world,
   getLocalPos: () => ({
     x: player.pos.x,
-    y: beachWorld.getHeight(player.pos.x, player.pos.z),
+    y: player.pos.y - player.eyeHeight,
     z: player.pos.z,
     yaw: player.yaw,
     dig: !!digging,
