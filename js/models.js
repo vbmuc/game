@@ -1,650 +1,551 @@
 // ============================================================
-// ScrapSort: Beach to Factory — Spiel-Daten, Items, Rezepte & Icons
+// ScrapSort: 3D-Modelle und Texturen
 // ============================================================
 
-export const WORLD_CONFIG = {
-  factoryBuyCost: 350,
-  bigHallCost: 1800,
-  detectorCost: 40,
-  proDetectorCost: 140,
-  deepDrillCost: 260,
-  newBoreholeCost: 180,
-  gridSize: 2.0,
-  hotbarSize: 10,
-  bagSize: 24,
-};
+import * as THREE from 'three';
+import { ITEMS } from './data.js';
 
-// Alle Items (Strand-Funde, Rohstoffe, Drohnen-Teile, Werkzeuge, Maschinen)
-export const ITEMS = {
-  // --- Strand-Schätze (Story-Mode) ---
-  shiny_relic: {
-    id: 'shiny_relic',
-    name: 'Glänzendes Messing-Relikt',
-    shortName: 'Relikt',
-    category: 'relic',
-    value: 55,
-    color: '#eab308',
-    metalness: 0.92,
-    roughness: 0.18,
-    stackable: true,
-    desc: 'Ein mysteriöses, schweres Metallteil aus dem Sand. Bring es zum Strand-Kiosk – es ist viel wert!',
-  },
-  old_coin: {
-    id: 'old_coin',
-    name: 'Alte Hafen-Münze',
-    shortName: 'Münze',
-    category: 'relic',
-    value: 28,
-    color: '#f59e0b',
-    metalness: 0.9,
-    roughness: 0.25,
-    stackable: true,
-    desc: 'Verwitterte Münze aus vergangener Zeit. Lässt sich am Strand-Kiosk verkaufen.',
-  },
-  brass_compass: {
-    id: 'brass_compass',
-    name: 'Messing-Kompass',
-    shortName: 'Kompass',
-    category: 'relic',
-    value: 68,
-    color: '#d4a13e',
-    metalness: 0.88,
-    roughness: 0.22,
-    stackable: true,
-    desc: 'Antiker Schiffskompass mit intakter Glaslinse. Sehr begehrt bei Sammlern.',
-  },
-  silver_watch: {
-    id: 'silver_watch',
-    name: 'Silber-Uhrwerk',
-    shortName: 'Uhrwerk',
-    category: 'relic',
-    value: 95,
-    color: '#d8dee9',
-    metalness: 0.95,
-    roughness: 0.16,
-    stackable: true,
-    desc: 'Feine Zahnräder aus echtem Silber. Bringt dir schnell Geld für die eigene Fabrik!',
-  },
-  gold_turbo: {
-    id: 'gold_turbo',
-    name: 'Vergoldetes Turbinenrad',
-    shortName: 'Turbine',
-    category: 'relic',
-    value: 145,
-    color: '#fbbf24',
-    metalness: 0.96,
-    roughness: 0.14,
-    stackable: true,
-    desc: 'Seltenes Bauteil eines alten Rettungsboots. Jackpot am Strand!',
-  },
+// ------------------------------------------------------------
+// Prozedurale Texturen (werden beim Start auf Canvas gemalt)
+// ------------------------------------------------------------
 
-  // --- Standard-Schrott & Metalle (Fabrik / Bohrloch) ---
-  eisen: {
-    id: 'eisen',
-    name: 'Eisenschrott',
-    shortName: 'Eisen',
-    category: 'scrap',
-    value: 12,
-    color: '#6e7681',
-    metalness: 0.78,
-    roughness: 0.55,
-    stackable: true,
-    desc: 'Robustes Industrieeisen. Wird vom Magnetabscheider automatisch heraussortiert.',
-  },
-  alu: {
-    id: 'alu',
-    name: 'Aluminium-Profil',
-    shortName: 'Alu',
-    category: 'scrap',
-    value: 18,
-    color: '#cbd5e1',
-    metalness: 0.86,
-    roughness: 0.32,
-    stackable: true,
-    desc: 'Leichtes, gebürstetes Aluminium. Ideal zum Verkaufen oder für Aufträge.',
-  },
-  kupfer: {
-    id: 'kupfer',
-    name: 'Kupfer-Spule',
-    shortName: 'Kupfer',
-    category: 'scrap',
-    value: 32,
-    color: '#c86a3a',
-    metalness: 0.9,
-    roughness: 0.28,
-    stackable: true,
-    desc: 'Wertvolle gewickelte Kupferspule. Der Optische Sortierer erkennt sie sofort.',
-  },
-  messing: {
-    id: 'messing',
-    name: 'Messing-Ventil',
-    shortName: 'Messing',
-    category: 'scrap',
-    value: 40,
-    color: '#d4a13e',
-    metalness: 0.88,
-    roughness: 0.3,
-    stackable: true,
-    desc: 'Schweres Hydraulik-Ventil aus Messing. Hoher Schrottwert.',
-  },
+const TEX_SIZE = 256;
 
-  // --- Tiefe / seltene Bohr-Schätze ---
-  titan_gear: {
-    id: 'titan_gear',
-    name: 'Titan-Zahnrad',
-    shortName: 'Titan',
-    category: 'scrap',
-    value: 78,
-    color: '#94a3b8',
-    metalness: 0.94,
-    roughness: 0.22,
-    stackable: true,
-    desc: 'Präzisionszahnrad aus der Tiefenschicht. Extrem wertvoll!',
-  },
-  gold_cpu: {
-    id: 'gold_cpu',
-    name: 'Gold-Prozessor',
-    shortName: 'CPU',
-    category: 'part',
-    value: 135,
-    color: '#facc15',
-    metalness: 0.92,
-    roughness: 0.18,
-    stackable: true,
-    desc: 'Hochwertiger Chip mit vergoldeten Kontakten aus der tiefsten Erdschicht.',
-  },
-  ruby_lens: {
-    id: 'ruby_lens',
-    name: 'Laser-Rubinlinse',
-    shortName: 'Linse',
-    category: 'part',
-    value: 175,
-    color: '#f43f5e',
-    metalness: 0.4,
-    roughness: 0.08,
-    stackable: true,
-    desc: 'Seltene Optik aus alter Forschungstechnik. Spitzenpreis in der Versandstation.',
-  },
+function makeCanvas() {
+  const c = document.createElement('canvas');
+  c.width = TEX_SIZE;
+  c.height = TEX_SIZE;
+  return c;
+}
 
-  // --- Drohnen-Elektronik (Crafting an der Werkbank) ---
-  platine: {
-    id: 'platine',
-    name: 'Steuer-Platine',
-    shortName: 'Platine',
-    category: 'part',
-    value: 48,
-    color: '#15803d',
-    metalness: 0.55,
-    roughness: 0.38,
-    stackable: true,
-    desc: 'Grüne Leiterplatte mit Mikrochips. Wird für den Bau einer Lieferdrohne benötigt.',
-  },
-  elektromotor: {
-    id: 'elektromotor',
-    name: 'Elektromotor',
-    shortName: 'Motor',
-    category: 'part',
-    value: 56,
-    color: '#3b82f6',
-    metalness: 0.8,
-    roughness: 0.34,
-    stackable: true,
-    desc: 'Kompakter Brushless-Motor. Du brauchst 2 Stück für eine Lieferdrohne.',
-  },
-  akkuzelle: {
-    id: 'akkuzelle',
-    name: 'Lithium-Akkuzelle',
-    shortName: 'Akku',
-    category: 'part',
-    value: 62,
-    color: '#06b6d4',
-    metalness: 0.68,
-    roughness: 0.3,
-    stackable: true,
-    desc: 'Intakter Hochleistungs-Akku. Versorgt deine Lieferdrohne mit Strom.',
-  },
-  alu_rahmen: {
-    id: 'alu_rahmen',
-    name: 'Alu-Drohnenrahmen',
-    shortName: 'Rahmen',
-    category: 'part',
-    value: 44,
-    color: '#e2e8f0',
-    metalness: 0.9,
-    roughness: 0.24,
-    stackable: true,
-    desc: 'Leichtbau-X-Rahmen. Bildet das Gerüst für deine eigene Lieferdrohne.',
-  },
-
-  // --- Werkzeuge ---
-  detector_basic: {
-    id: 'detector_basic',
-    name: 'Metalldetektor Mk.I',
-    shortName: 'Detektor',
-    category: 'tool',
-    value: 0,
-    color: '#38bdf8',
-    stackable: false,
-    desc: 'Piept und schlägt aus, wenn vergrabener Schrott unter dem Sand liegt. Mit [E] / Klick ausgraben!',
-  },
-  detector_pro: {
-    id: 'detector_pro',
-    name: 'Profi-Detektor Mk.II',
-    shortName: 'Pro-Detekt.',
-    category: 'tool',
-    value: 0,
-    color: '#f59e0b',
-    stackable: false,
-    desc: 'Größere Reichweite und findet deutlich häufiger wertvolle Uhren, Turbinen & Platinen.',
-  },
-
-  // --- Fabrik-Maschinen (platzierbar auf dem Raster) ---
-  drill_rig: {
-    id: 'drill_rig',
-    name: 'Schrott-Bohranlage',
-    shortName: 'Bohrer',
-    category: 'machine',
-    value: 0,
-    color: '#f59e0b',
-    stackable: true,
-    placeable: true,
-    desc: 'Direkt am Rand des Bohrlochs platzieren: Bohrt tiefer durch die Erdschichten und legt neuen Schrott frei.',
-  },
-  extractor: {
-    id: 'extractor',
-    name: 'Greifarm-Extraktor',
-    shortName: 'Greifarm',
-    category: 'machine',
-    value: 0,
-    color: '#eab308',
-    stackable: true,
-    placeable: true,
-    desc: 'Zieht ausgebohrte Teile automatisch aus dem Bohrloch und legt sie vorne auf ein Förderband.',
-  },
-  conveyor: {
-    id: 'conveyor',
-    name: 'Förderband',
-    shortName: 'Band',
-    category: 'machine',
-    value: 0,
-    color: '#475569',
-    stackable: true,
-    placeable: true,
-    desc: 'Transportiert Schrottteile automatisch in Pfeilrichtung. Mit [R] vor dem Platzieren drehen.',
-  },
-  magnet_sorter: {
-    id: 'magnet_sorter',
-    name: 'Magnetabscheider',
-    shortName: 'Magnet',
-    category: 'machine',
-    value: 0,
-    color: '#ef4444',
-    stackable: true,
-    placeable: true,
-    desc: 'Trennt Eisen automatisch zur Seite ab und lässt alle anderen Metalle geradeaus weiterlaufen.',
-  },
-  optical_sorter: {
-    id: 'optical_sorter',
-    name: 'Optischer Sortierer',
-    shortName: 'Optik',
-    category: 'machine',
-    value: 0,
-    color: '#38bdf8',
-    stackable: true,
-    placeable: true,
-    desc: 'Erkennt per Laser Kupfer, Platinen & Edelteile und leitet sie sauber zur Seite ab.',
-  },
-  shipper: {
-    id: 'shipper',
-    name: 'Versandstation',
-    shortName: 'Versand',
-    category: 'machine',
-    value: 0,
-    color: '#22c55e',
-    stackable: true,
-    placeable: true,
-    desc: 'Alles, was über das Förderband hier hineinläuft, wird sofort automatisch verkauft (+10 % Bonus).',
-  },
-};
-
-// Wahrscheinlichkeits-Pool für Metalldetektor-Funde am Strand
-export const BEACH_FINDS = [
-  { id: 'old_coin', weight: 30, proWeight: 14 },
-  { id: 'eisen', weight: 22, proWeight: 8 },
-  { id: 'kupfer', weight: 20, proWeight: 18 },
-  { id: 'brass_compass', weight: 14, proWeight: 20 },
-  { id: 'platine', weight: 8, proWeight: 16 },
-  { id: 'silver_watch', weight: 5, proWeight: 14 },
-  { id: 'gold_turbo', weight: 1, proWeight: 10 },
-];
-
-// Endliche Erdschichten im Fabrik-Bohrloch (kein unendlicher Haufen mehr!)
-export const BOREHOLE_LAYERS = [
-  {
-    index: 0,
-    name: 'Oberboden-Schutt',
-    depthFrom: 0,
-    depthTo: 12,
-    reserve: 36,
-    color: '#8c6d4f',
-    minDrillTier: 1,
-    loot: [
-      { id: 'eisen', weight: 36 },
-      { id: 'alu', weight: 26 },
-      { id: 'kupfer', weight: 22 },
-      { id: 'messing', weight: 10 },
-      { id: 'alu_rahmen', weight: 6 },
-    ],
-  },
-  {
-    index: 1,
-    name: 'Alte Werkstattschicht',
-    depthFrom: 12,
-    depthTo: 28,
-    reserve: 45,
-    color: '#5f564b',
-    minDrillTier: 1,
-    loot: [
-      { id: 'eisen', weight: 20 },
-      { id: 'kupfer', weight: 26 },
-      { id: 'messing', weight: 18 },
-      { id: 'platine', weight: 16 },
-      { id: 'elektromotor', weight: 12 },
-      { id: 'alu_rahmen', weight: 8 },
-    ],
-  },
-  {
-    index: 2,
-    name: 'Industrie-Tiefenschicht',
-    depthFrom: 28,
-    depthTo: 50,
-    reserve: 52,
-    color: '#3f454f',
-    minDrillTier: 2,
-    loot: [
-      { id: 'kupfer', weight: 16 },
-      { id: 'messing', weight: 16 },
-      { id: 'platine', weight: 20 },
-      { id: 'elektromotor', weight: 18 },
-      { id: 'akkuzelle', weight: 16 },
-      { id: 'titan_gear', weight: 14 },
-    ],
-  },
-  {
-    index: 3,
-    name: 'Kernschicht-Depot',
-    depthFrom: 50,
-    depthTo: 80,
-    reserve: 60,
-    color: '#2d2638',
-    minDrillTier: 2,
-    loot: [
-      { id: 'platine', weight: 18 },
-      { id: 'akkuzelle', weight: 18 },
-      { id: 'titan_gear', weight: 24 },
-      { id: 'gold_cpu', weight: 24 },
-      { id: 'ruby_lens', weight: 16 },
-    ],
-  },
-];
-
-// Rezept für eine Lieferdrohne an der Werkbank
-export const DRONE_RECIPE = {
-  alu_rahmen: 1,
-  platine: 1,
-  elektromotor: 2,
-  akkuzelle: 1,
-};
-
-// Shop-Angebote (getrennt für Strand-Kiosk & Fabrik-Shop)
-export const SHOP_CATALOG = {
-  beach: [
-    {
-      id: 'buy_detector_basic',
-      itemId: 'detector_basic',
-      name: 'Metalldetektor Mk.I',
-      price: WORLD_CONFIG.detectorCost,
-      type: 'tool',
-      once: true,
-      desc: 'Dein erster Detektor! Piept über vergrabenem Metall im Sand.',
-    },
-    {
-      id: 'buy_detector_pro',
-      itemId: 'detector_pro',
-      name: 'Profi-Detektor Mk.II',
-      price: WORLD_CONFIG.proDetectorCost,
-      type: 'tool',
-      once: true,
-      requiresFlag: 'hasDetector',
-      desc: 'Erhöht Scan-Radius und Chance auf Silber-Uhrwerke, Platinen & Turbinen.',
-    },
-    {
-      id: 'buy_factory_license',
-      itemId: null,
-      name: 'Eigene Fabrikhalle kaufen',
-      price: WORLD_CONFIG.factoryBuyCost,
-      type: 'unlock_factory',
-      once: true,
-      requiresFlag: 'hasDetector',
-      desc: 'Schaltet den Umzug in deine erste Werkstatt mit Bohrloch, Greifarmen, Förderbändern & Drohnen frei!',
-    },
-  ],
-  factory: [
-    {
-      id: 'buy_conveyor',
-      itemId: 'conveyor',
-      name: 'Förderband',
-      price: 35,
-      type: 'machine',
-      desc: 'Transportiert Teile flüssig durch deine Halle. Mit [R] drehbar.',
-    },
-    {
-      id: 'buy_extractor',
-      itemId: 'extractor',
-      name: 'Greifarm-Extraktor',
-      price: 120,
-      type: 'machine',
-      desc: 'Zieht ausgebohrte Schrottteile automatisch aus dem Erdloch nach vorne.',
-    },
-    {
-      id: 'buy_drill_rig',
-      itemId: 'drill_rig',
-      name: 'Schrott-Bohranlage',
-      price: 165,
-      type: 'machine',
-      desc: 'Zusätzlicher Bohrer für das Erdloch: beschleunigt das Bohren & Freilegen.',
-    },
-    {
-      id: 'buy_magnet',
-      itemId: 'magnet_sorter',
-      name: 'Magnetabscheider',
-      price: 110,
-      type: 'machine',
-      desc: 'Sortiert Eisenteile automatisch seitlich vom Band.',
-    },
-    {
-      id: 'buy_optical',
-      itemId: 'optical_sorter',
-      name: 'Optischer Sortierer',
-      price: 195,
-      type: 'machine',
-      desc: 'Sortiert Kupfer, Platinen & Edelteile per Laserstrahl aus.',
-    },
-    {
-      id: 'buy_shipper',
-      itemId: 'shipper',
-      name: 'Versandstation',
-      price: 140,
-      type: 'machine',
-      desc: 'Verkauft ankommende Teile automatisch mit +10 % Bonus.',
-    },
-    {
-      id: 'buy_deep_drill',
-      itemId: null,
-      name: 'Tiefen-Bohrkopf (Tier 2)',
-      price: WORLD_CONFIG.deepDrillCost,
-      type: 'upgrade_drill',
-      once: true,
-      desc: 'Durchbricht harten Fels bis 80 m Tiefe für Titan-Zahnräder, Gold-CPUs & Rubinlinsen!',
-    },
-    {
-      id: 'buy_new_borehole',
-      itemId: null,
-      name: 'Neues Bohrloch erschließen',
-      price: WORLD_CONFIG.newBoreholeCost,
-      type: 'reset_borehole',
-      once: false,
-      desc: 'Setzt die erschöpften Erdschichten an einer frischen Stelle zurück (alle Vorräte wieder voll).',
-    },
-    {
-      id: 'buy_big_hall',
-      itemId: null,
-      name: 'Große Fabrikhalle öffnen',
-      price: WORLD_CONFIG.bigHallCost,
-      type: 'unlock_big_hall',
-      once: true,
-      desc: 'Öffnet das große Rolltor zur Haupthalle mit viel Platz für Förderstraßen & Drohnen-Landeplatz.',
-    },
-  ],
-};
-
-// Kundenaufträge (können per Hand oder automatisch durch Drohnen geliefert werden)
-export const INITIAL_ORDERS = [
-  { id: 'ord_1', title: 'Kupfer-Lieferung', req: { kupfer: 3 }, reward: 140, droneBonus: 45, done: false },
-  { id: 'ord_2', title: 'Werkstatt-Eisenpaket', req: { eisen: 4, alu: 2 }, reward: 130, droneBonus: 40, done: false },
-  { id: 'ord_3', title: 'Elektronik-Notfall', req: { platine: 2, elektromotor: 1 }, reward: 240, droneBonus: 75, done: false },
-  { id: 'ord_4', title: 'Messing-Spezialauftrag', req: { messing: 3, kupfer: 2 }, reward: 260, droneBonus: 80, done: false },
-  { id: 'ord_5', title: 'Tiefenschicht-Export', req: { titan_gear: 2, gold_cpu: 1 }, reward: 490, droneBonus: 140, done: false },
-];
-
-// Geführte Story-Hinweise oben auf dem Bildschirm
-export const STORY_STEPS = [
-  {
-    id: 'find_starter',
-    title: 'Kapitel 1 · Am Meer',
-    text: 'Etwas Goldenes glitzert im Sand vor dir! Geh hin und hebe es mit [E] auf.',
-  },
-  {
-    id: 'sell_starter',
-    title: 'Kapitel 1 · Der erste Fund',
-    text: 'Das sieht richtig wertvoll aus! Bring es zum Strand-Kiosk und drücke [E], um es zu verkaufen.',
-  },
-  {
-    id: 'buy_detector',
-    title: 'Kapitel 1 · Die Idee',
-    text: 'Du willst mehr finden! Kaufe im Strand-Kiosk einen Metalldetektor (40 €).',
-  },
-  {
-    id: 'beach_hunt',
-    title: 'Kapitel 2 · Schatzsuche',
-    text: 'Wähle den Detektor in der Hotbar [1–0] und laufe über den Strand. Piept es schnell? Drücke [E] zum Graben!',
-  },
-  {
-    id: 'buy_factory',
-    title: 'Kapitel 2 · Großer Traum',
-    text: 'Sammle genug Schätze für deine eigene Fabrikhalle (350 €) und kaufe sie am Strand-Kiosk!',
-  },
-  {
-    id: 'factory_drill',
-    title: 'Kapitel 3 · Die Fabrik',
-    text: 'Geh zum Bohrloch in der Halle! Drücke [E] am Bohrer-Terminal, um tiefer zu bohren und Schrott freizulegen.',
-  },
-  {
-    id: 'factory_automate',
-    title: 'Kapitel 4 · Automatisierung',
-    text: 'Kaufe im Shop draußen einen Greifarm-Extraktor & ein Förderband, um Schrott direkt aus dem Loch zu ziehen.',
-  },
-  {
-    id: 'factory_drone',
-    title: 'Kapitel 5 · Eigene Drohne',
-    text: 'Sammle Rahmen, Platine, 2× Motor & Akku und baue an der Werkbank deine erste Lieferdrohne!',
-  },
-  {
-    id: 'factory_big_hall',
-    title: 'Kapitel 6 · Expansion',
-    text: 'Schalte die Große Fabrikhalle (1.800 €) frei oder dringe mit dem Tiefen-Bohrkopf bis 80 m vor!',
-  },
-];
-
-// Hilfsfunktion: gewichteter Zufallseintrag
-export function pickWeighted(list, weightKey = 'weight') {
-  const total = list.reduce((sum, entry) => sum + (entry[weightKey] || 0), 0);
-  let r = Math.random() * total;
-  for (const entry of list) {
-    r -= entry[weightKey] || 0;
-    if (r <= 0) return entry;
+function speckle(ctx, count, colors, minR, maxR) {
+  for (let i = 0; i < count; i++) {
+    ctx.fillStyle = colors[Math.floor(Math.random() * colors.length)];
+    ctx.beginPath();
+    ctx.arc(Math.random() * TEX_SIZE, Math.random() * TEX_SIZE, minR + Math.random() * (maxR - minR), 0, Math.PI * 2);
+    ctx.fill();
   }
-  return list[list.length - 1];
 }
 
-// Start-Spielzustand erzeugen
-export function createInitialState() {
+// Normal-Map aus der Helligkeit des Bildes berechnen
+function normalFromCanvas(source, strength) {
+  const src = source.getContext('2d').getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+  const out = makeCanvas();
+  const ctx = out.getContext('2d');
+  const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
+  const height = (x, y) => {
+    const i = (((y + TEX_SIZE) % TEX_SIZE) * TEX_SIZE + ((x + TEX_SIZE) % TEX_SIZE)) * 4;
+    return (src[i] + src[i + 1] + src[i + 2]) / 765;
+  };
+  for (let y = 0; y < TEX_SIZE; y++) {
+    for (let x = 0; x < TEX_SIZE; x++) {
+      const dx = (height(x - 1, y) - height(x + 1, y)) * strength;
+      const dy = (height(x, y + 1) - height(x, y - 1)) * strength;
+      const len = Math.hypot(dx, dy, 1);
+      const i = (y * TEX_SIZE + x) * 4;
+      img.data[i] = (dx / len) * 127 + 128;
+      img.data[i + 1] = (dy / len) * 127 + 128;
+      img.data[i + 2] = (1 / len) * 127 + 128;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+function toTexture(canvas, isColor) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function pbrSet(base, paint, roughness, bump) {
+  const color = makeCanvas();
+  const ctx = color.getContext('2d');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+  paint(ctx);
+
+  const rough = makeCanvas();
+  const rctx = rough.getContext('2d');
+  const g = Math.round(roughness * 255);
+  rctx.fillStyle = `rgb(${g},${g},${g})`;
+  rctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+  speckle(rctx, 500, ['rgba(255,255,255,0.12)', 'rgba(0,0,0,0.12)'], 1, 5);
+
   return {
-    phase: 'beach', // 'beach' | 'factory'
-    money: 0,
-    stamina: 100,
-    hotbar: new Array(WORLD_CONFIG.hotbarSize).fill(null),
-    bag: new Array(WORLD_CONFIG.bagSize).fill(null),
-    selectedSlot: 0,
-    flags: {
-      foundStarter: false,
-      soldStarter: false,
-      hasDetector: false,
-      hasProDetector: false,
-      factoryUnlocked: false,
-      bigHallUnlocked: false,
-      hasDrilledOnce: false,
-      placedExtractor: false,
-      placedConveyor: false,
-      builtDrone: false,
-    },
-    stats: {
-      beachFinds: 0,
-      scrapCollected: 0,
-      scrapSold: 0,
-      totalEarned: 0,
-      dronesCount: 0,
-    },
-    borehole: {
-      depth: 0,          // aktuelle Bohrtiefe in Metern
-      layerIndex: 0,     // 0..3
-      drillTier: 1,      // 1 oder 2 (Tiefen-Bohrkopf)
-      exposedScrap: 6,   // wie viele Teile gerade lose im Loch liegen
-      layerRemaining: BOREHOLE_LAYERS.map((l) => l.reserve),
-    },
-    orders: INITIAL_ORDERS.map((o) => ({ ...o, req: { ...o.req } })),
-    storyIndex: 0,
-    detectorStrength: 0,
+    map: toTexture(color, true),
+    normalMap: toTexture(normalFromCanvas(color, bump), false),
+    roughnessMap: toTexture(rough, false),
   };
 }
 
-// Scharfe, detailreiche SVG-Icons für Hotbar, Inventar & Shop
-export function getItemIcon(id) {
-  const icons = {
-    shiny_relic: `<svg viewBox="0 0 64 64"><defs><radialGradient id="rg1" cx="40%" cy="35%"><stop offset="0%" stop-color="#fef08a"/><stop offset="65%" stop-color="#d97706"/><stop offset="100%" stop-color="#78350f"/></radialGradient></defs><circle cx="32" cy="32" r="22" fill="url(#rg1)" stroke="#fde047" stroke-width="2"/><polygon points="32,12 37,25 51,26 40,35 43,49 32,41 21,49 24,35 13,26 27,25" fill="#fef9c3" opacity="0.9"/><circle cx="32" cy="32" r="6" fill="#0ea5e9"/></svg>`,
-    old_coin: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="#d97706" stroke="#fde68a" stroke-width="4"/><circle cx="32" cy="32" r="15" fill="none" stroke="#92400e" stroke-width="2" stroke-dasharray="4 3"/><text x="32" y="39" text-anchor="middle" font-size="18" font-weight="bold" fill="#fef3c7">$</text></svg>`,
-    brass_compass: `<svg viewBox="0 0 64 64"><circle cx="32" cy="34" r="20" fill="#ca8a04" stroke="#fde047" stroke-width="3"/><rect x="27" y="8" width="10" height="8" rx="3" fill="#eab308"/><circle cx="32" cy="34" r="15" fill="#0f172a"/><polygon points="32,20 37,34 32,48 27,34" fill="#ef4444"/><polygon points="32,34 37,34 32,48 27,34" fill="#e2e8f0"/><circle cx="32" cy="34" r="3" fill="#f8fafc"/></svg>`,
-    silver_watch: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="21" fill="#94a3b8" stroke="#f1f5f9" stroke-width="3"/><circle cx="32" cy="32" r="16" fill="#1e293b"/><circle cx="26" cy="30" r="7" fill="none" stroke="#e2e8f0" stroke-width="3" stroke-dasharray="3 2"/><circle cx="38" cy="36" r="6" fill="none" stroke="#facc15" stroke-width="2.5" stroke-dasharray="3 2"/><line x1="32" y1="32" x2="32" y2="20" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><line x1="32" y1="32" x2="41" y2="32" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/></svg>`,
-    gold_turbo: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="23" fill="#a16207" stroke="#fde047" stroke-width="3"/><path d="M32 10 L40 28 L54 32 L36 40 L32 54 L24 36 L10 32 L28 24 Z" fill="#facc15"/><circle cx="32" cy="32" r="8" fill="#451a03" stroke="#fef08a" stroke-width="2"/></svg>`,
-    eisen: `<svg viewBox="0 0 64 64"><path d="M12 42 L20 20 L48 16 L54 38 L34 50 Z" fill="#64748b" stroke="#94a3b8" stroke-width="2.5"/><path d="M22 25 L43 22 L47 34 L28 43 Z" fill="#475569"/><rect x="14" y="34" width="12" height="5" rx="2" fill="#9a3412" opacity="0.7"/></svg>`,
-    alu: `<svg viewBox="0 0 64 64"><polygon points="10,44 36,12 54,20 28,52" fill="#cbd5e1" stroke="#f8fafc" stroke-width="2"/><polygon points="28,52 54,20 54,28 28,56" fill="#64748b"/><line x1="18" y1="38" x2="41" y2="18" stroke="#ffffff" stroke-width="2" opacity="0.8"/></svg>`,
-    kupfer: `<svg viewBox="0 0 64 64"><rect x="12" y="18" width="40" height="28" rx="6" fill="#b45309" stroke="#fb923c" stroke-width="2.5"/><line x1="20" y1="18" x2="20" y2="46" stroke="#fdba74" stroke-width="3"/><line x1="28" y1="18" x2="28" y2="46" stroke="#fdba74" stroke-width="3"/><line x1="36" y1="18" x2="36" y2="46" stroke="#fdba74" stroke-width="3"/><line x1="44" y1="18" x2="44" y2="46" stroke="#fdba74" stroke-width="3"/></svg>`,
-    messing: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="19" fill="none" stroke="#eab308" stroke-width="8"/><rect x="12" y="28" width="40" height="8" rx="3" fill="#ca8a04"/><rect x="28" y="12" width="8" height="40" rx="3" fill="#ca8a04"/><circle cx="32" cy="32" r="7" fill="#fef08a"/></svg>`,
-    titan_gear: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="17" fill="#64748b" stroke="#e2e8f0" stroke-width="6" stroke-dasharray="9 6"/><circle cx="32" cy="32" r="8" fill="#0f172a" stroke="#38bdf8" stroke-width="2.5"/></svg>`,
-    gold_cpu: `<svg viewBox="0 0 64 64"><rect x="14" y="14" width="36" height="36" rx="5" fill="#1e293b" stroke="#facc15" stroke-width="3"/><rect x="23" y="23" width="18" height="18" rx="2" fill="#eab308"/><path d="M22 6v8M32 6v8M42 6v8M22 50v8M32 50v8M42 50v8M6 22h8M6 32h8M6 42h8M50 22h8M50 32h8M50 42h8" stroke="#fde047" stroke-width="3"/></svg>`,
-    ruby_lens: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#9f1239" stroke="#fda4af" stroke-width="3"/><circle cx="32" cy="32" r="13" fill="#f43f5e"/><ellipse cx="26" cy="24" rx="5" ry="3" fill="#fff" opacity="0.8" transform="rotate(-30 26 24)"/></svg>`,
-    platine: `<svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="36" rx="4" fill="#15803d" stroke="#4ade80" stroke-width="2"/><rect x="20" y="24" width="14" height="14" fill="#0f172a"/><path d="M10 22h10M34 28h20M34 34h12v16" stroke="#fde047" stroke-width="2.5" fill="none"/><circle cx="46" cy="20" r="3" fill="#facc15"/></svg>`,
-    elektromotor: `<svg viewBox="0 0 64 64"><rect x="10" y="20" width="36" height="24" rx="5" fill="#2563eb" stroke="#93c5fd" stroke-width="2.5"/><rect x="46" y="28" width="10" height="8" rx="2" fill="#cbd5e1"/><line x1="18" y1="22" x2="18" y2="42" stroke="#1e3a8a" stroke-width="3"/><line x1="26" y1="22" x2="26" y2="42" stroke="#1e3a8a" stroke-width="3"/><line x1="34" y1="22" x2="34" y2="42" stroke="#1e3a8a" stroke-width="3"/></svg>`,
-    akkuzelle: `<svg viewBox="0 0 64 64"><rect x="18" y="12" width="28" height="44" rx="5" fill="#0891b2" stroke="#67e8f9" stroke-width="2.5"/><rect x="26" y="6" width="12" height="6" rx="2" fill="#e2e8f0"/><polygon points="35,19 24,35 32,35 29,48 40,31 32,31" fill="#fef08a"/></svg>`,
-    alu_rahmen: `<svg viewBox="0 0 64 64"><line x1="12" y1="12" x2="52" y2="52" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/><line x1="52" y1="12" x2="12" y2="52" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/><circle cx="12" cy="12" r="6" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="52" cy="12" r="6" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="12" cy="52" r="6" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="52" cy="52" r="6" fill="none" stroke="#38bdf8" stroke-width="3"/><rect x="24" y="24" width="16" height="16" rx="3" fill="#475569"/></svg>`,
-    detector_basic: `<svg viewBox="0 0 64 64"><line x1="18" y1="12" x2="42" y2="46" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/><rect x="12" y="16" width="14" height="10" rx="2" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/><ellipse cx="44" cy="50" rx="14" ry="6" fill="#334155" stroke="#38bdf8" stroke-width="3"/></svg>`,
-    detector_pro: `<svg viewBox="0 0 64 64"><line x1="18" y1="12" x2="42" y2="46" stroke="#f59e0b" stroke-width="5" stroke-linecap="round"/><rect x="12" y="16" width="15" height="11" rx="2" fill="#0f172a" stroke="#facc15" stroke-width="2"/><ellipse cx="44" cy="50" rx="15" ry="7" fill="#1e293b" stroke="#facc15" stroke-width="3"/><path d="M31 40 Q44 31 57 40" fill="none" stroke="#22c55e" stroke-width="2.5"/></svg>`,
-    drill_rig: `<svg viewBox="0 0 64 64"><rect x="18" y="8" width="28" height="18" rx="3" fill="#f59e0b" stroke="#fef08a" stroke-width="2"/><polygon points="24,26 40,26 32,58" fill="#cbd5e1" stroke="#475569" stroke-width="2"/><path d="M26 34h12M28 42h8M30 50h4" stroke="#0f172a" stroke-width="2.5"/></svg>`,
-    extractor: `<svg viewBox="0 0 64 64"><rect x="12" y="42" width="22" height="14" rx="3" fill="#eab308"/><polyline points="23,42 23,20 46,20 46,32" fill="none" stroke="#facc15" stroke-width="6" stroke-linejoin="round"/><path d="M39 36 L46 31 L53 36" fill="none" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/></svg>`,
-    conveyor: `<svg viewBox="0 0 64 64"><rect x="6" y="24" width="52" height="16" rx="8" fill="#334155" stroke="#94a3b8" stroke-width="2.5"/><circle cx="16" cy="32" r="4" fill="#cbd5e1"/><circle cx="32" cy="32" r="4" fill="#cbd5e1"/><circle cx="48" cy="32" r="4" fill="#cbd5e1"/><polygon points="26,14 38,14 32,8" fill="#f59e0b" transform="rotate(90 32 14)"/></svg>`,
-    magnet_sorter: `<svg viewBox="0 0 64 64"><path d="M16 14 V38 A16 16 0 0 0 48 38 V14" fill="none" stroke="#ef4444" stroke-width="10"/><rect x="11" y="10" width="10" height="8" fill="#e2e8f0"/><rect x="43" y="10" width="10" height="8" fill="#e2e8f0"/></svg>`,
-    optical_sorter: `<svg viewBox="0 0 64 64"><rect x="12" y="16" width="40" height="32" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="#0ea5e9"/><line x1="8" y1="32" x2="56" y2="32" stroke="#67e8f9" stroke-width="2.5" stroke-dasharray="4 3"/></svg>`,
-    shipper: `<svg viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="34" rx="4" fill="#14532d" stroke="#22c55e" stroke-width="3"/><polygon points="32,24 44,36 37,36 37,46 27,46 27,36 20,36" fill="#4ade80"/></svg>`,
+export function createPBRTextures() {
+  return {
+    sand: pbrSet('#dcc394', (ctx) => {
+      speckle(ctx, 4200, ['#cfb37f', '#e8d2a6', '#d6bb8a', '#f1e0bb'], 0.5, 1.8);
+      ctx.strokeStyle = 'rgba(150,115,70,0.18)';
+      ctx.lineWidth = 3;
+      for (let y = 8; y < TEX_SIZE; y += 32) {
+        ctx.beginPath();
+        for (let x = 0; x <= TEX_SIZE; x += 8) ctx.lineTo(x, y + Math.sin((x / TEX_SIZE) * Math.PI * 4) * 5);
+        ctx.stroke();
+      }
+    }, 0.95, 2.2),
+
+    wood: pbrSet('#8a5a34', (ctx) => {
+      for (let x = 0; x < TEX_SIZE; x += 64) {
+        ctx.fillStyle = ['#94623a', '#83532f', '#8d5c36', '#9a6a40'][x / 64];
+        ctx.fillRect(x, 0, 64, TEX_SIZE);
+        ctx.fillStyle = '#3f2716';
+        ctx.fillRect(x, 0, 3, TEX_SIZE);
+        for (let i = 0; i < 16; i++) {
+          ctx.strokeStyle = 'rgba(60,35,18,0.35)';
+          ctx.lineWidth = 0.5 + Math.random() * 1.5;
+          const gx = x + 6 + Math.random() * 52;
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.bezierCurveTo(gx + 5, 80, gx - 5, 170, gx, TEX_SIZE);
+          ctx.stroke();
+        }
+      }
+    }, 0.75, 2.5),
+
+    rock: pbrSet('#77736d', (ctx) => {
+      speckle(ctx, 260, ['#65615c', '#8a867f', '#595651', '#9b968e'], 4, 18);
+      speckle(ctx, 1600, ['#4b4844', '#aaa59c'], 0.5, 1.6);
+    }, 0.9, 3.5),
+
+    asphalt: pbrSet('#565b63', (ctx) => {
+      speckle(ctx, 3800, ['#454a52', '#6a7079', '#3c4047', '#7b818a'], 0.5, 2);
+    }, 0.7, 2),
+
+    concrete: pbrSet('#a5a8a9', (ctx) => {
+      speckle(ctx, 180, ['rgba(80,85,90,0.12)', 'rgba(230,230,225,0.14)'], 6, 30);
+      speckle(ctx, 1400, ['#8d9092', '#babdbd'], 0.4, 1.4);
+      ctx.fillStyle = '#6f7375';
+      ctx.fillRect(0, 0, TEX_SIZE, 3);
+      ctx.fillRect(0, 0, 3, TEX_SIZE);
+    }, 0.82, 1.5),
+
+    brick: pbrSet('#b9aea0', (ctx) => {
+      const colors = ['#9c4f38', '#a85a40', '#8e4633', '#b06346', '#944c39'];
+      for (let row = 0; row < 8; row++) {
+        const shift = row % 2 ? 32 : 0;
+        for (let x = -64; x < TEX_SIZE; x += 64) {
+          ctx.fillStyle = colors[(row * 3 + Math.floor((x + 64) / 64)) % colors.length];
+          ctx.fillRect(x + shift + 2, row * 32 + 2, 60, 28);
+        }
+      }
+      speckle(ctx, 1200, ['rgba(0,0,0,0.18)', 'rgba(255,225,200,0.14)'], 0.5, 1.8);
+    }, 0.9, 4),
+
+    rustMetal: pbrSet('#9aa0a6', (ctx) => {
+      speckle(ctx, 90, ['rgba(150,80,40,0.35)', 'rgba(120,60,30,0.25)'], 4, 22);
+      speckle(ctx, 700, ['rgba(120,62,30,0.5)', 'rgba(215,220,225,0.35)'], 0.5, 2.5);
+      for (let x = 20; x < TEX_SIZE; x += 72) {
+        for (let y = 20; y < TEX_SIZE; y += 72) {
+          ctx.fillStyle = '#c9ced3';
+          ctx.beginPath();
+          ctx.arc(x, y, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }, 0.5, 2),
+
+    hazard: pbrSet('#f2b705', (ctx) => {
+      ctx.fillStyle = '#1d1f23';
+      for (let x = -TEX_SIZE; x < TEX_SIZE * 2; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 32, 0);
+        ctx.lineTo(x + 32 - TEX_SIZE, TEX_SIZE);
+        ctx.lineTo(x - TEX_SIZE, TEX_SIZE);
+        ctx.fill();
+      }
+      speckle(ctx, 600, ['rgba(0,0,0,0.2)', 'rgba(255,255,255,0.12)'], 0.5, 2);
+    }, 0.55, 1),
   };
-  return icons[id] || icons.eisen;
+}
+
+export function clonePBR(set, repeatX = 1, repeatY = 1) {
+  const out = {};
+  for (const key of ['map', 'normalMap', 'roughnessMap']) {
+    const t = set[key].clone();
+    t.repeat.set(repeatX, repeatY);
+    t.needsUpdate = true;
+    out[key] = t;
+  }
+  return out;
+}
+
+export function enableShadows(object) {
+  object.traverse((o) => {
+    if (o.isMesh && !(o.material && o.material.transparent)) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  return object;
+}
+
+// ------------------------------------------------------------
+// Hilfsfunktionen für Formen und Materialien
+// ------------------------------------------------------------
+
+const matCache = new Map();
+
+function mat(color, metalness = 0.5, roughness = 0.45, extra = {}) {
+  const key = JSON.stringify([color, metalness, roughness, extra]);
+  if (!matCache.has(key)) {
+    matCache.set(key, new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity: 1.2, ...extra }));
+  }
+  return matCache.get(key);
+}
+
+function glow(color, intensity = 1.6) {
+  return mat(color, 0.2, 0.35, { emissive: color, emissiveIntensity: intensity });
+}
+
+function add(parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geometry, material);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
+}
+
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const cyl = (rt, rb, h, seg = 24) => new THREE.CylinderGeometry(rt, rb, h, seg);
+const torus = (r, tube, seg = 32) => new THREE.TorusGeometry(r, tube, 12, seg);
+const sphere = (r, seg = 20) => new THREE.SphereGeometry(r, seg, seg);
+
+function gear(parent, material, radius, thickness, teeth) {
+  add(parent, cyl(radius, radius, thickness), material);
+  for (let i = 0; i < teeth; i++) {
+    const a = (i / teeth) * Math.PI * 2;
+    add(parent, box(radius * 0.28, thickness * 0.9, radius * 0.22), material,
+      Math.cos(a) * radius, 0, Math.sin(a) * radius, 0, -a, 0);
+  }
+  add(parent, torus(radius * 0.45, radius * 0.08), material, 0, thickness / 2, 0, Math.PI / 2);
+  add(parent, cyl(radius * 0.18, radius * 0.18, thickness * 1.3), mat('#20252c', 0.7, 0.4));
+}
+
+// ------------------------------------------------------------
+// Gegenstände
+// ------------------------------------------------------------
+
+export function createItemModel(id, textures) {
+  const def = ITEMS[id] || {};
+  if (def.placeable) {
+    const small = new THREE.Group();
+    const machine = createMachineModel(id, textures);
+    machine.scale.setScalar(0.2);
+    small.add(machine);
+    return small;
+  }
+
+  const g = new THREE.Group();
+  const main = mat(def.color || '#9ca3af', def.metalness ?? 0.6, def.roughness ?? 0.4);
+  const dark = mat('#1f242b', 0.6, 0.45);
+  const steel = mat('#cbd5e1', 0.9, 0.25);
+
+  switch (id) {
+    case 'detector_basic':
+    case 'detector_pro': {
+      const ledMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.2 });
+      g.userData.ledMat = ledMat;
+      add(g, cyl(0.016, 0.016, 0.62, 12), steel, 0, -0.04, -0.2, -1.15);
+      add(g, cyl(0.028, 0.028, 0.16, 12), dark, 0, 0.07, 0.05, -1.15);
+      add(g, box(0.11, 0.09, 0.1), main, 0, 0.11, -0.02);
+      add(g, sphere(0.022, 12), ledMat, 0, 0.165, -0.02);
+      add(g, torus(0.13, 0.022), main, 0, -0.17, -0.49, Math.PI / 2);
+      add(g, torus(0.075, 0.01), dark, 0, -0.17, -0.49, Math.PI / 2);
+      add(g, box(0.25, 0.012, 0.025), dark, 0, -0.17, -0.49);
+      break;
+    }
+    case 'shiny_relic':
+      add(g, new THREE.OctahedronGeometry(0.15, 0), main, 0, 0.03, 0);
+      add(g, torus(0.21, 0.022), main, 0, 0.03, 0, Math.PI / 2.4);
+      add(g, torus(0.17, 0.014), steel, 0, 0.03, 0, 0, Math.PI / 2);
+      add(g, sphere(0.045), glow('#fde047', 1.4), 0, 0.2, 0);
+      break;
+    case 'old_coin':
+      add(g, cyl(0.17, 0.17, 0.035, 36), main);
+      add(g, torus(0.145, 0.014), main, 0, 0.02, 0, Math.PI / 2);
+      add(g, cyl(0.07, 0.07, 0.05, 6), mat('#b45309', 0.9, 0.35));
+      break;
+    case 'brass_compass':
+      add(g, cyl(0.18, 0.18, 0.08, 36), main);
+      add(g, cyl(0.15, 0.15, 0.012, 36), mat('#f5f0dc', 0.1, 0.5), 0, 0.045, 0);
+      add(g, box(0.022, 0.012, 0.22), mat('#dc2626', 0.5, 0.4), 0, 0.058, 0, 0, 0.6, 0);
+      add(g, torus(0.05, 0.012), main, 0, 0, -0.22, Math.PI / 2);
+      add(g, torus(0.16, 0.015), main, 0, 0.055, 0, Math.PI / 2);
+      break;
+    case 'silver_watch':
+      gear(g, main, 0.14, 0.04, 16);
+      add(g, torus(0.05, 0.012), steel, 0, 0, -0.21, Math.PI / 2);
+      break;
+    case 'gold_turbo':
+      add(g, cyl(0.07, 0.09, 0.14), main);
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2;
+        add(g, box(0.14, 0.09, 0.016), main, Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12, 0.6, -a, 0);
+      }
+      add(g, torus(0.2, 0.016), main, 0, 0, 0, Math.PI / 2);
+      break;
+    case 'eisen':
+      add(g, box(0.3, 0.07, 0.11), main, 0, 0, 0, 0, 0.3, 0.1);
+      add(g, box(0.07, 0.2, 0.09), main, -0.09, 0.07, 0.03, 0.2, 0, -0.4);
+      add(g, cyl(0.035, 0.035, 0.28, 10), mat('#8b5a3c', 0.7, 0.7), 0.04, 0.06, -0.04, 0, 0.4, 1.3);
+      add(g, torus(0.07, 0.024, 6), main, 0.1, 0.02, 0.09, 1.2);
+      break;
+    case 'alu':
+      add(g, box(0.4, 0.03, 0.13), main, 0, -0.05, 0);
+      add(g, box(0.4, 0.1, 0.025), main);
+      add(g, box(0.4, 0.03, 0.13), main, 0, 0.05, 0);
+      break;
+    case 'kupfer':
+      add(g, cyl(0.07, 0.07, 0.26), dark);
+      for (let i = -4; i <= 4; i++) add(g, torus(0.11, 0.015), main, 0, i * 0.025, 0, Math.PI / 2);
+      add(g, cyl(0.15, 0.15, 0.02), dark, 0, 0.135, 0);
+      add(g, cyl(0.15, 0.15, 0.02), dark, 0, -0.135, 0);
+      break;
+    case 'messing':
+      add(g, cyl(0.07, 0.07, 0.34), main, 0, 0, 0, 0, 0, Math.PI / 2);
+      for (const x of [-0.15, 0.15]) add(g, cyl(0.1, 0.1, 0.05, 6), main, x, 0, 0, 0, 0, Math.PI / 2);
+      add(g, sphere(0.1), main);
+      add(g, cyl(0.02, 0.02, 0.12), steel, 0, 0.13, 0);
+      add(g, torus(0.08, 0.014), mat('#dc2626', 0.5, 0.45), 0, 0.2, 0, Math.PI / 2);
+      break;
+    case 'titan_gear':
+      gear(g, main, 0.17, 0.07, 14);
+      break;
+    case 'gold_cpu':
+      add(g, box(0.3, 0.035, 0.3), mat('#166534', 0.4, 0.5));
+      add(g, box(0.18, 0.035, 0.18), main, 0, 0.03, 0);
+      add(g, box(0.09, 0.012, 0.09), dark, 0, 0.052, 0);
+      for (let i = -3; i <= 3; i++) {
+        for (const s of [-1, 1]) {
+          add(g, box(0.018, 0.012, 0.06), main, i * 0.038, 0, s * 0.17);
+          add(g, box(0.06, 0.012, 0.018), main, s * 0.17, 0, i * 0.038);
+        }
+      }
+      break;
+    case 'ruby_lens':
+      add(g, new THREE.IcosahedronGeometry(0.11, 1),
+        mat('#f43f5e', 0.3, 0.05, { emissive: '#9f1239', emissiveIntensity: 0.9, transparent: true, opacity: 0.9 }));
+      add(g, torus(0.15, 0.028), steel);
+      add(g, box(0.05, 0.1, 0.05), dark, 0, -0.19, 0);
+      break;
+    case 'platine':
+      add(g, box(0.36, 0.025, 0.26), main);
+      add(g, box(0.1, 0.04, 0.1), dark, -0.06, 0.03, 0);
+      for (let i = 0; i < 4; i++) {
+        add(g, cyl(0.022, 0.022, 0.06, 12), mat('#1d4ed8', 0.5, 0.3), 0.06 + (i % 2) * 0.06, 0.04, -0.07 + Math.floor(i / 2) * 0.09);
+        add(g, box(0.16, 0.005, 0.01), mat('#eab308', 0.9, 0.3), -0.04, 0.016, -0.09 + i * 0.06);
+      }
+      add(g, sphere(0.015, 8), glow('#4ade80'), -0.15, 0.03, 0.09);
+      break;
+    case 'elektromotor':
+      add(g, cyl(0.13, 0.13, 0.16), main);
+      add(g, cyl(0.135, 0.135, 0.025), steel, 0, 0.09, 0);
+      add(g, cyl(0.135, 0.135, 0.025), steel, 0, -0.09, 0);
+      add(g, torus(0.132, 0.012), mat('#c86a3a', 0.9, 0.3), 0, 0, 0, Math.PI / 2);
+      add(g, cyl(0.02, 0.02, 0.14, 12), steel, 0, 0.17, 0);
+      break;
+    case 'akkuzelle':
+      for (const x of [-0.08, 0.08]) {
+        add(g, cyl(0.075, 0.075, 0.28), main, x, 0, 0);
+        add(g, cyl(0.03, 0.03, 0.03, 12), steel, x, 0.155, 0);
+      }
+      add(g, box(0.32, 0.07, 0.16), dark);
+      add(g, box(0.08, 0.02, 0.01), glow('#22d3ee'), 0, 0, 0.085);
+      break;
+    case 'alu_rahmen':
+      for (const a of [Math.PI / 4, -Math.PI / 4]) add(g, box(0.48, 0.03, 0.045), main, 0, 0, 0, 0, a, 0);
+      add(g, box(0.15, 0.045, 0.15), dark);
+      for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) add(g, torus(0.04, 0.012), main, x * 0.17, 0, z * 0.17, Math.PI / 2);
+      break;
+    default:
+      add(g, new THREE.DodecahedronGeometry(0.16, 0), main);
+  }
+
+  return enableShadows(g);
+}
+
+// ------------------------------------------------------------
+// Fabrik-Maschinen (Raster 2 x 2 m, Vorderseite zeigt nach +z)
+// ------------------------------------------------------------
+
+function beltTexture() {
+  const c = makeCanvas();
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#23272e';
+  ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+  ctx.strokeStyle = '#e5b80b';
+  ctx.lineWidth = 12;
+  for (let y = 0; y <= TEX_SIZE; y += 128) {
+    ctx.beginPath();
+    ctx.moveTo(78, y + 20);
+    ctx.lineTo(128, y + 64);
+    ctx.lineTo(178, y + 20);
+    ctx.stroke();
+  }
+  const t = toTexture(c, true);
+  t.repeat.set(1, 2);
+  return t;
+}
+
+function addBelt(g) {
+  const frame = mat('#475569', 0.8, 0.35);
+  const beltTex = beltTexture();
+  g.userData.beltTex = beltTex;
+  g.userData.rollers = [];
+  add(g, box(1.36, 0.12, 2.0), frame, 0, 0.36, 0);
+  const top = new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.7, metalness: 0.15 });
+  add(g, new THREE.PlaneGeometry(1.2, 2.0), top, 0, 0.425, 0, -Math.PI / 2, 0, Math.PI);
+  for (const x of [-0.68, 0.68]) {
+    add(g, box(0.09, 0.16, 2.0), mat('#94a3b8', 0.9, 0.25), x, 0.47, 0);
+    for (const z of [-0.8, 0.8]) add(g, box(0.1, 0.34, 0.1), frame, x * 0.95, 0.17, z);
+  }
+  for (const z of [-0.93, 0.93]) {
+    const roller = new THREE.Group();
+    roller.position.set(0, 0.36, z);
+    add(roller, cyl(0.075, 0.075, 1.44, 16), mat('#cbd5e1', 0.9, 0.2), 0, 0, 0, 0, 0, Math.PI / 2);
+    add(roller, box(1.46, 0.03, 0.16), frame);
+    g.add(roller);
+    g.userData.rollers.push(roller);
+  }
+}
+
+function addBase(g, color) {
+  add(g, box(1.8, 0.14, 1.8), mat('#2b3038', 0.75, 0.4), 0, 0.07, 0);
+  add(g, box(1.5, 0.05, 1.5), mat(color, 0.55, 0.38), 0, 0.165, 0);
+  for (const x of [-0.78, 0.78]) {
+    for (const z of [-0.78, 0.78]) add(g, cyl(0.06, 0.06, 0.05, 8), mat('#cbd5e1', 0.9, 0.25), x, 0.165, z);
+  }
+}
+
+export function createMachineModel(id, textures) {
+  const g = new THREE.Group();
+  const color = (ITEMS[id] && ITEMS[id].color) || '#64748b';
+  const paint = mat(color, 0.55, 0.35);
+  const dark = mat('#1f242b', 0.7, 0.4);
+  const steel = mat('#cbd5e1', 0.9, 0.25);
+
+  if (id === 'conveyor') {
+    addBelt(g);
+  } else if (id === 'drill_rig') {
+    addBase(g, color);
+    for (const x of [-0.6, 0.6]) {
+      for (const z of [-0.6, 0.6]) add(g, cyl(0.06, 0.06, 1.9, 12), steel, x, 1.1, z);
+    }
+    add(g, box(1.45, 0.2, 1.45), paint, 0, 2.1, 0);
+    add(g, cyl(0.34, 0.34, 0.42), dark, 0, 1.78, 0);
+    add(g, sphere(0.1), glow('#f97316'), 0, 2.32, 0);
+    const auger = new THREE.Group();
+    auger.position.set(0, 0.75, 0);
+    add(auger, cyl(0.09, 0.09, 1.4, 16), steel, 0, 0.3, 0);
+    for (let i = 0; i < 5; i++) add(auger, torus(0.2 - i * 0.02, 0.035), paint, 0, 0.5 - i * 0.2, 0, Math.PI / 2 + 0.22);
+    add(auger, new THREE.ConeGeometry(0.16, 0.3, 16), steel, 0, -0.5, 0, Math.PI);
+    g.add(auger);
+    g.userData.auger = auger;
+  } else if (id === 'extractor') {
+    addBase(g, color);
+    add(g, cyl(0.42, 0.52, 0.34), dark, 0, 0.36, 0);
+    const turret = new THREE.Group();
+    turret.position.set(0, 0.55, 0);
+    add(turret, cyl(0.34, 0.34, 0.18), paint);
+    const arm1 = new THREE.Group();
+    arm1.position.set(0, 0.08, 0);
+    arm1.rotation.x = 0.25;
+    add(arm1, box(0.18, 0.9, 0.18), paint, 0, 0.45, 0);
+    add(arm1, cyl(0.14, 0.14, 0.3), dark, 0, 0.9, 0, 0, 0, Math.PI / 2);
+    const arm2 = new THREE.Group();
+    arm2.position.set(0, 0.9, 0);
+    arm2.rotation.x = -0.3;
+    add(arm2, box(0.14, 0.14, 0.85), paint, 0, 0, -0.42);
+    add(arm2, cyl(0.1, 0.1, 0.2), dark, 0, 0, -0.85);
+    for (const x of [-0.11, 0.11]) add(arm2, box(0.05, 0.3, 0.07), steel, x, -0.22, -0.85, 0, 0, x * 1.8);
+    arm1.add(arm2);
+    turret.add(arm1);
+    g.add(turret);
+    Object.assign(g.userData, { turret, arm1, arm2 });
+    add(g, box(0.7, 0.08, 0.4), steel, 0, 0.42, 0.72);
+  } else if (id === 'magnet_sorter' || id === 'optical_sorter') {
+    addBelt(g);
+    for (const x of [-0.82, 0.82]) add(g, box(0.14, 1.35, 0.3), paint, x, 0.68, 0);
+    add(g, box(1.8, 0.26, 0.5), paint, 0, 1.46, 0);
+    add(g, sphere(0.08), glow(color), 0, 1.66, 0);
+    if (id === 'magnet_sorter') {
+      add(g, cyl(0.34, 0.34, 0.24), dark, 0, 1.2, 0);
+      for (let i = 0; i < 3; i++) add(g, torus(0.35, 0.03), mat('#c86a3a', 0.9, 0.3), 0, 1.12 + i * 0.08, 0, Math.PI / 2);
+    } else {
+      add(g, box(0.5, 0.2, 0.36), dark, 0, 1.24, 0);
+      add(g, cyl(0.08, 0.08, 0.1), steel, 0, 1.1, 0);
+      const laserMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+      g.userData.laser = add(g, new THREE.PlaneGeometry(1.2, 0.66), laserMat, 0, 0.76, 0);
+    }
+  } else if (id === 'shipper') {
+    addBelt(g);
+    for (const x of [-0.82, 0.82]) add(g, box(0.16, 1.2, 1.1), paint, x, 0.62, 0.3);
+    add(g, box(1.8, 0.45, 1.1), paint, 0, 1.4, 0.3);
+    add(g, box(1.5, 0.95, 0.1), dark, 0, 0.92, 0.84);
+    add(g, box(0.9, 0.2, 0.04), glow('#4ade80', 1.3), 0, 1.42, -0.27);
+    for (let i = -3; i <= 3; i++) add(g, box(0.15, 0.4, 0.02), mat('#14532d', 0.1, 0.8), i * 0.17, 0.98, -0.24);
+  } else {
+    addBase(g, color);
+    add(g, box(1, 1, 1), paint, 0, 0.7, 0);
+  }
+
+  return enableShadows(g);
+}
+
+// ------------------------------------------------------------
+// Lieferdrohne
+// ------------------------------------------------------------
+
+export function createDroneModel() {
+  const g = new THREE.Group();
+  const body = mat('#e2e8f0', 0.6, 0.25);
+  const carbon = mat('#1f242b', 0.6, 0.4);
+  const accent = mat('#f59e0b', 0.5, 0.35);
+  const rotors = [];
+
+  const shell = add(g, sphere(0.22, 28), body);
+  shell.scale.set(1.1, 0.55, 1.35);
+  add(g, box(0.2, 0.04, 0.42), accent, 0, 0.11, 0);
+  add(g, sphere(0.07), mat('#0ea5e9', 0.7, 0.08), 0, -0.03, 0.3);
+  for (const a of [Math.PI / 4, -Math.PI / 4]) add(g, box(1.1, 0.04, 0.07), carbon, 0, 0, 0, 0, a, 0);
+
+  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const px = x * 0.39;
+    const pz = z * 0.39;
+    add(g, cyl(0.06, 0.07, 0.1, 16), carbon, px, 0.04, pz);
+    add(g, torus(0.22, 0.014), accent, px, 0.09, pz, Math.PI / 2);
+    const rotor = new THREE.Group();
+    rotor.position.set(px, 0.11, pz);
+    add(rotor, box(0.4, 0.008, 0.035), carbon);
+    add(rotor, box(0.035, 0.008, 0.4), carbon);
+    g.add(rotor);
+    rotors.push(rotor);
+    add(g, sphere(0.025, 10), glow(z > 0 ? '#22c55e' : '#ef4444', 2), px, -0.035, pz);
+  }
+
+  for (const x of [-0.17, 0.17]) {
+    add(g, box(0.025, 0.2, 0.025), carbon, x, -0.18, 0);
+    add(g, box(0.035, 0.025, 0.44), carbon, x, -0.28, 0);
+  }
+
+  const cargoMount = new THREE.Group();
+  cargoMount.position.set(0, -0.26, 0);
+  g.add(cargoMount);
+
+  g.userData.rotors = rotors;
+  g.userData.cargoMount = cargoMount;
+  return enableShadows(g);
 }
