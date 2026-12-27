@@ -1,11 +1,11 @@
 // ============================================================
-// ScrapSort: Beach to Factory — Strand- & Fabrik-3D-Welten
+// ScrapSort: Beach to Factory — Strandwelt (mit Straße und Warehouse)
 // ============================================================
 
 import * as THREE from 'three';
-import { BOREHOLE_LAYERS } from './data.js';
-import { enableShadows, clonePBR, createItemModel, createDroneModel } from './models.js';
+import { enableShadows, clonePBR, createItemModel } from './models.js';
 import { decorateBeach } from './nature.js';
+import { WH, ROAD, isBuiltArea, buildWarehouse, buildRoad, canvasTex, addBox } from './warehouse.js';
 
 // ------------------------------------------------------------
 // Kleine Hilfsfunktionen
@@ -51,12 +51,12 @@ function createSignMesh(text, subText, width, height, opts = {}) {
     ctx.font = 'bold 54px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, subText ? h * 0.41 : h * 0.52);
+    ctx.fillText(text, w / 2, subText ? h * 0.41 : h * 0.52, w - 40);
 
     if (subText) {
       ctx.fillStyle = accent;
       ctx.font = 'bold 26px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText(subText, w / 2, h * 0.76);
+      ctx.fillText(subText, w / 2, h * 0.76, w - 40);
     }
   });
 
@@ -162,40 +162,6 @@ function createSkyDome(topColor, midColor, horizonColor, sunDir = null, sunColor
   return new THREE.Mesh(new THREE.SphereGeometry(210, 32, 18), mat);
 }
 
-// Kompaktes Twilight-PMREM-Environment (lässt Metall, Pfützen & Lack glänzen)
-function createTwilightEnvMap(renderer) {
-  if (!renderer) return null;
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x0c1422);
-
-    const sky = createSkyDome('#0b162c', '#1c2f4f', '#59423a', new THREE.Vector3(-0.35, 0.12, -1), '#ff9c54');
-    envScene.add(sky);
-
-    const strips = [
-      { pos: [-18, 12, -25], col: 0xffd7a1, sx: 14, sy: 2 },
-      { pos: [20, 10, -25], col: 0x6ecbff, sx: 16, sy: 2 },
-      { pos: [0, 16, 12], col: 0xffe4bd, sx: 22, sy: 2 },
-    ];
-    for (const s of strips) {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(s.sx, s.sy),
-        new THREE.MeshBasicMaterial({ color: s.col, side: THREE.DoubleSide })
-      );
-      m.position.set(s.pos[0], s.pos[1], s.pos[2]);
-      m.lookAt(0, 0, 0);
-      envScene.add(m);
-    }
-
-    const rt = pmrem.fromScene(envScene, 0.04);
-    pmrem.dispose();
-    return rt.texture;
-  } catch (err) {
-    return null;
-  }
-}
-
 // ------------------------------------------------------------
 // 1. STRAND-WELT (Kapitel 1 & 2 — Story-Mode)
 // ------------------------------------------------------------
@@ -213,7 +179,235 @@ export function getBeachHeight(x, z) {
   const flatKiosk = Math.max(0, 1 - Math.hypot(x - 10, z - 8.5) / 6.5);
   const flatSpawn = Math.max(0, 1 - Math.hypot(x, z - 9) / 7.5);
   const damp = 1 - Math.min(1, Math.max(flatKiosk, flatSpawn));
-  return slope + edge + (dunes + ripple) * damp;
+  const h = slope + edge + (dunes + ripple) * damp;
+  // Hinter dem Strand ist alles eben: Straße und Warehouse
+  const flat = ease(22, 26.5, z) * (1 - ease(70, 75, z));
+  const street = Math.max(0, 1 - Math.max(0, Math.abs(z - ROAD.z) - 6) / 3);
+  const lot = Math.max(flat * (1 - ease(34, 44, Math.abs(x))), ease(22, 26.5, z) * street);
+  return h + (WH.y - h) * lot;
+}
+
+// ------------------------------------------------------------
+// Strand-Büro mit Helfer-Kiste
+// ------------------------------------------------------------
+function buildBeachOffice(scene, colliders, woodMat, postMat) {
+  const x = -13;
+  const z = 11.5;
+  const y = getBeachHeight(x, z);
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  const white = new THREE.MeshStandardMaterial({ color: 0xfdfaf0, roughness: 0.7 });
+  const teal = new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.6 });
+  addBox(g, 4.4, 0.2, 3.4, woodMat, 0, 0.06, 0);
+  addBox(g, 4.2, 2.5, 0.16, white, 0, 1.4, -1.55);
+  for (const s of [-2.05, 2.05]) {
+    addBox(g, 0.16, 2.5, 1.7, white, s, 1.4, -0.8);
+    addBox(g, 0.16, 2.5, 0.16, postMat, s, 1.4, 1.5);
+  }
+  const roof = addBox(g, 5, 0.18, 4.2, teal, 0, 2.8, 0.1);
+  roof.rotation.x = 0.1;
+  addBox(g, 2.2, 0.1, 0.9, woodMat, 0, 1.0, 0.5);
+  for (const s of [-0.95, 0.95]) addBox(g, 0.1, 0.9, 0.7, woodMat, s, 0.52, 0.5);
+  addBox(g, 0.6, 0.4, 0.05, new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x38bdf8, emissiveIntensity: 0.5 }), 0.4, 1.28, 0.35);
+  addBox(g, 0.35, 0.03, 0.45, white, -0.5, 1.07, 0.55);
+  const sign = createSignMesh('STRAND-BÜRO', 'HELFER EINSTELLEN [E]', 3.4, 0.85, { bg: '#0c2340', fg: '#ffffff', accent: '#facc15', emissive: 0.6 });
+  sign.position.set(0, 3.4, 1.6);
+  g.add(sign);
+  enableShadows(g);
+  scene.add(g);
+  colliders.push({ minX: x - 2.2, maxX: x + 2.2, minZ: z - 1.7, maxZ: z + 1.0 });
+
+  // Helfer-Kiste
+  const cx = x + 4.3;
+  const cz = z + 1;
+  const chest = new THREE.Group();
+  chest.position.set(cx, getBeachHeight(cx, cz), cz);
+  const iron = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.9 });
+  addBox(chest, 1.5, 0.75, 1.0, woodMat, 0, 0.38, 0);
+  for (const s of [-0.55, 0.55]) addBox(chest, 0.1, 0.8, 1.04, iron, s, 0.39, 0);
+  const lid = new THREE.Group();
+  lid.position.set(0, 0.76, -0.5);
+  addBox(lid, 1.54, 0.16, 1.04, woodMat, 0, 0.08, 0.52);
+  lid.rotation.x = -0.9;
+  chest.add(lid);
+  const loot = new THREE.Group();
+  const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.9, emissive: 0x7a4f00, emissiveIntensity: 0.4 });
+  for (let i = 0; i < 30; i++) {
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 14), gold);
+    coin.position.set(Math.sin(i * 2.1) * 0.55, 0.62 + (i / 30) * 0.3, Math.cos(i * 3.3) * 0.32);
+    coin.rotation.set(Math.sin(i) * 0.5, 0, Math.cos(i) * 0.5);
+    loot.add(coin);
+  }
+  chest.add(loot);
+  const tag = createSignMesh('HELFER-KISTE', 'FUNDE VERKAUFEN [E]', 1.6, 0.42, { bg: '#3f2a10', fg: '#fef9c3', accent: '#facc15', emissive: 0.6 });
+  tag.position.set(0, 0.34, 0.58);
+  chest.add(tag);
+  enableShadows(chest);
+  scene.add(chest);
+  colliders.push({ minX: cx - 0.8, maxX: cx + 0.8, minZ: cz - 0.55, maxZ: cz + 0.55 });
+
+  return {
+    deskPos: { x, z: z + 1.8 },
+    chestPos: { x: cx, z: cz },
+    home: { x: cx - 0.3, z: cz + 1.3 },
+    setFill: (ratio) => {
+      loot.children.forEach((c, i) => (c.visible = i < Math.ceil(ratio * 30)));
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// Zusätzliche Stranddeko
+// ------------------------------------------------------------
+function decorateShore(scene, colliders, woodMat, postMat) {
+  const std = (color, roughness = 0.7) => new THREE.MeshStandardMaterial({ color, roughness });
+  const place = (x, z, ry = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, getBeachHeight(x, z), z);
+    g.rotation.y = ry;
+    scene.add(g);
+    return g;
+  };
+  const block = (x, z, w, d) => colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+
+  // Rettungsturm
+  const tower = place(-30, 6);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    const leg = addBox(tower, 0.18, 3.2, 0.18, postMat, x, 1.5, z);
+    leg.rotation.z = x * 0.08;
+  }
+  addBox(tower, 2.8, 0.16, 2.8, woodMat, 0, 3.1, 0);
+  addBox(tower, 2.2, 1.6, 2.0, std(0xfafaf5), 0, 4.0, 0.2);
+  addBox(tower, 2.8, 0.18, 2.6, std(0xdc2626), 0, 4.9, 0.2);
+  addBox(tower, 1.6, 0.7, 0.05, std(0x1e3a5f, 0.2), 0, 4.1, -0.83);
+  enableShadows(tower);
+  block(-30, 6, 2.6, 2.6);
+
+  // Bunte Strandhäuschen
+  [0xef4444, 0x0ea5e9, 0xfacc15, 0x10b981].forEach((color, i) => {
+    const x = 27 + i * 4.2;
+    const hut = place(x, 21.5);
+    addBox(hut, 3, 2.5, 2.4, std(color), 0, 1.25, 0);
+    for (let k = -1; k <= 1; k++) addBox(hut, 0.35, 2.5, 0.04, std(0xfafaf5), k * 0.9, 1.25, -1.22);
+    for (const s of [-1, 1]) {
+      const roof = addBox(hut, 1.95, 0.14, 2.8, std(0xfafaf5), s * 0.8, 2.92, 0);
+      roof.rotation.z = -s * 0.52;
+    }
+    addBox(hut, 0.9, 1.6, 0.06, std(0x7c4a21), 0, 0.8, -1.25);
+    enableShadows(hut);
+    block(x, 21.5, 3.1, 2.5);
+  });
+
+  // Surfbretter im Sand
+  [[20, 9, 0xf97316], [21.2, 9.4, 0x06b6d4], [22.3, 9.1, 0xec4899]].forEach(([x, z, color], i) => {
+    const g = place(x, z, 0.3 * i);
+    const board = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 16), std(color, 0.3));
+    board.scale.set(0.34, 1.35, 0.07);
+    board.position.y = 1.0;
+    board.rotation.z = (i - 1) * 0.12;
+    g.add(board);
+    enableShadows(g);
+    block(x, z, 0.6, 0.4);
+  });
+
+  // Volleyballnetz
+  const court = place(-32, 17);
+  const netTex = canvasTex(256, 64, (ctx, w, h) => {
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x <= w; x += 12) ctx.strokeRect(x, 0, 12, h);
+    for (let y = 0; y <= h; y += 12) ctx.strokeRect(0, y, w, 12);
+  });
+  const net = new THREE.Mesh(
+    new THREE.PlaneGeometry(8, 1.1),
+    new THREE.MeshBasicMaterial({ map: netTex, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+  );
+  net.position.y = 1.9;
+  court.add(net);
+  for (const x of [-4, 4]) {
+    addBox(court, 0.12, 2.6, 0.12, postMat, x, 1.3, 0);
+    block(-32 + x, 17, 0.3, 0.3);
+  }
+
+  // Lagerfeuer mit Sitzstämmen
+  const fire = place(4, 19);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    addBox(fire, 0.24, 0.18, 0.24, std(0x6b7280), Math.cos(a) * 0.7, 0.08, Math.sin(a) * 0.7).rotation.y = a;
+  }
+  for (const a of [0, 2.1, 4.2]) {
+    const log = addBox(fire, 0.9, 0.14, 0.14, postMat, 0, 0.14, 0);
+    log.rotation.y = a;
+  }
+  const flames = [0xf97316, 0xfbbf24, 0xfde68a].map((color, i) => {
+    const f = new THREE.Mesh(
+      new THREE.ConeGeometry(0.32 - i * 0.09, 0.8 - i * 0.14, 9),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })
+    );
+    f.position.y = 0.45 + i * 0.03;
+    fire.add(f);
+    return f;
+  });
+  const glowLight = new THREE.PointLight(0xff9b42, 7, 9);
+  glowLight.position.y = 1;
+  fire.add(glowLight);
+  for (const s of [-1.7, 1.7]) {
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.8, 12), woodMat);
+    seat.rotation.x = Math.PI / 2;
+    seat.position.set(s, 0.24, 0);
+    fire.add(seat);
+    block(4 + s, 19, 0.5, 1.8);
+  }
+  block(4, 19, 1.4, 1.4);
+
+  // Lichterkette über dem Weg zum Kiosk
+  const bulbs = [0xfde047, 0xfb7185, 0x5eead4].map((c) => new THREE.MeshBasicMaterial({ color: c }));
+  const poles = [[5, 13.5], [10, 14.2], [15, 13.5]];
+  for (const [x, z] of poles) {
+    const g = place(x, z);
+    addBox(g, 0.1, 3, 0.1, postMat, 0, 1.5, 0);
+    block(x, z, 0.3, 0.3);
+  }
+  for (let s = 0; s < 2; s++) {
+    const [ax, az] = poles[s];
+    const [bx, bz] = poles[s + 1];
+    for (let i = 1; i < 12; i++) {
+      const t = i / 12;
+      const x = ax + (bx - ax) * t;
+      const z = az + (bz - az) * t;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), bulbs[i % 3]);
+      bulb.position.set(x, getBeachHeight(x, z) + 2.95 - Math.sin(t * Math.PI) * 0.4, z);
+      scene.add(bulb);
+    }
+  }
+
+  // Blumenbüsche entlang der Straße
+  const leaf = std(0x2f9e44, 0.85);
+  const blooms = [std(0xf472b6, 0.6), std(0xfb923c, 0.6), std(0xa78bfa, 0.6)];
+  const bushGeo = new THREE.IcosahedronGeometry(0.55, 1);
+  const bloomGeo = new THREE.SphereGeometry(0.09, 8, 6);
+  for (let x = -60, i = 0; x <= 60; x += 5, i++) {
+    if (Math.abs(x + 6) < 6) continue;
+    const bush = place(x, 25.6);
+    const body = new THREE.Mesh(bushGeo, leaf);
+    body.scale.y = 0.75;
+    body.position.y = 0.3;
+    body.castShadow = true;
+    bush.add(body);
+    for (let k = 0; k < 7; k++) {
+      const f = new THREE.Mesh(bloomGeo, blooms[i % 3]);
+      f.position.set(Math.cos(k * 2.3) * 0.45, 0.45 + (k % 3) * 0.14, Math.sin(k * 2.3) * 0.45);
+      bush.add(f);
+    }
+  }
+
+  return (elapsed) => {
+    flames.forEach((f, i) => {
+      f.scale.y = 1 + Math.sin(elapsed * (9 + i * 3) + i) * 0.2;
+      f.rotation.y = elapsed * (1 + i);
+    });
+    glowLight.intensity = 7 + Math.sin(elapsed * 11) * 1.5;
+  };
 }
 
 export function buildBeachWorld(textures) {
@@ -255,6 +449,26 @@ export function buildBeachWorld(textures) {
   }
   sandGeo.computeVertexNormals();
 
+  const shade = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    const wet = Math.max(0, Math.min(1, (1.8 - posAttr.getZ(i)) / 3.2));
+    shade.set([1 - wet * 0.45, 1 - wet * 0.47, 1 - wet * 0.48], i * 3);
+  }
+  sandGeo.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+
+  // Unter dem Warehouse-Boden kein Sand, sonst wäre der Bohrschacht verdeckt
+  const idx = sandGeo.index.array;
+  const keep = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    const inside = [idx[i], idx[i + 1], idx[i + 2]].every((v) => {
+      const lx = posAttr.getX(v) - WH.x;
+      const lz = posAttr.getZ(v) - WH.z;
+      return lx > -20 && lx < 26 && lz > -10 && lz < 14;
+    });
+    if (!inside) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  sandGeo.setIndex(keep);
+
   const sandPbr = textures && textures.sand ? clonePBR(textures.sand, 50, 38) : null;
   const sandMat = new THREE.MeshStandardMaterial({
     color: sandPbr ? 0xfbf2dc : 0xe5cca0,
@@ -263,42 +477,81 @@ export function buildBeachWorld(textures) {
     roughnessMap: sandPbr ? sandPbr.roughnessMap : null,
     roughness: sandPbr ? 1.0 : 0.92,
     metalness: 0.02,
+    vertexColors: true,
   });
   const sandMesh = new THREE.Mesh(sandGeo, sandMat);
   sandMesh.receiveShadow = true;
   scene.add(sandMesh);
 
   // --- Animiertes Meer ---
-  const waterGeo = new THREE.PlaneGeometry(420, 130, 110, 38);
+  const waterGeo = new THREE.PlaneGeometry(420, 130, 210, 90);
   waterGeo.rotateX(-Math.PI / 2);
-  const baseWaterY = new Float32Array(waterGeo.attributes.position.count);
-  for (let i = 0; i < baseWaterY.length; i++) baseWaterY[i] = 0;
-
-  const waterMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0b7fa8,
-    roughness: 0.14,
-    metalness: 0.12,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.1,
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uSun: { value: sunDir.clone() },
+  };
+  const waterMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.86,
+    uniforms: waterUniforms,
+    vertexShader: `
+      uniform float uTime;
+      varying vec3 vWorld;
+      varying vec3 vNormalW;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        float calm = smoothstep(-1.0, -14.0, wp.z);
+        float a = wp.x * 0.14 + uTime * 1.3;
+        float b = wp.z * 0.23 + uTime * 1.8;
+        float c = (wp.x + wp.z) * 0.41 + uTime * 2.3;
+        wp.y += (sin(a) * 0.13 + cos(b) * 0.11 + sin(c) * 0.04) * (0.25 + calm * 0.75);
+        vNormalW = normalize(vec3(
+          -(cos(a) * 0.018 + cos(c) * 0.016),
+          1.0,
+          sin(b) * 0.025 - cos(c) * 0.016));
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSun;
+      varying vec3 vWorld;
+      varying vec3 vNormalW;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      void main() {
+        float depth = clamp((-vWorld.z - 2.0) / 34.0, 0.0, 1.0);
+        vec3 col = mix(vec3(0.16, 0.66, 0.62), vec3(0.015, 0.20, 0.38), pow(depth, 0.65));
+        vec2 p = vWorld.xz;
+        vec3 n = normalize(vNormalW + vec3(noise(p * 0.9 + uTime * 0.5) - 0.5, 0.0, noise(p * 1.1 - uTime * 0.4) - 0.5) * 0.35);
+        vec3 view = normalize(cameraPosition - vWorld);
+        float fres = pow(1.0 - max(dot(view, n), 0.0), 3.0);
+        col = mix(col, vec3(0.48, 0.70, 0.86), fres * 0.42);
+        float glint = pow(max(dot(reflect(-uSun, n), view), 0.0), 90.0);
+        col += vec3(1.0, 0.92, 0.72) * glint * 1.3;
+        // Schaum: Uferkante und zwei anrollende Wellen
+        float shore = -vWorld.z - 2.0 + sin(vWorld.x * 0.21 + uTime * 0.6) * 0.7;
+        float ragged = noise(p * 2.2 + vec2(0.0, uTime));
+        float foam = smoothstep(1.3, 0.0, shore + ragged * 0.8);
+        float band = fract(shore / 6.5 + uTime * 0.16);
+        foam += smoothstep(0.84, 1.0, band) * smoothstep(15.0, 2.0, shore) * smoothstep(0.3, 0.7, ragged);
+        col = mix(col, vec3(0.93, 0.98, 1.0), clamp(foam, 0.0, 1.0) * 0.9);
+        float alpha = mix(0.62, 0.97, smoothstep(0.0, 0.25, depth)) + foam * 0.3;
+        float fogD = length(cameraPosition - vWorld) * 0.0062;
+        col = mix(col, vec3(0.57, 0.79, 0.91), 1.0 - exp(-fogD * fogD));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
   });
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.set(0, -0.02, -66);
-  waterMesh.receiveShadow = true;
   scene.add(waterMesh);
-
-  // Schaumlinie am Ufer
-  const foamMat = new THREE.MeshBasicMaterial({
-    color: 0xf0fbff,
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false,
-  });
-  const foamStrip = new THREE.Mesh(new THREE.PlaneGeometry(320, 2.2), foamMat);
-  foamStrip.rotation.x = -Math.PI / 2;
-  foamStrip.position.set(0, 0.04, -2.1);
-  scene.add(foamStrip);
 
   // --- Holzsteg (Pier) ---
   const woodPbr = textures && textures.wood ? clonePBR(textures.wood, 2, 6) : null;
@@ -477,7 +730,7 @@ export function buildBeachWorld(textures) {
   });
 
   // --- Palmen, Gras, Muscheln, Schirme, Wrack ---
-  const updateNature = decorateBeach(scene, { rnd, getHeight: getBeachHeight, colliders });
+  const updateNature = decorateBeach(scene, { rnd, getHeight: getBeachHeight, colliders, isBuilt: isBuiltArea });
 
   // --- Küstenfelsen & Treibholz ---
   const rockPbr = textures && textures.rock ? clonePBR(textures.rock, 1, 1) : null;
@@ -494,6 +747,7 @@ export function buildBeachWorld(textures) {
     [-52, 3, 2.8], [-61, 24, 3.4], [58, 2, 3.1], [64, 40, 3.6], [-34, 48, 2.2], [27, 58, 2.6], [-8, 66, 3.0],
   ];
   for (const [rx, rz, sc] of rockSpots) {
+    if (isBuiltArea(rx, rz)) continue;
     const m = new THREE.Mesh(new THREE.DodecahedronGeometry(sc, 1), rockMat);
     m.scale.set(1.2, 0.62, 1.0);
     m.position.set(rx, getBeachHeight(rx, rz) + sc * 0.16, rz);
@@ -556,21 +810,15 @@ export function buildBeachWorld(textures) {
   starterPickup.add(relicLight);
   scene.add(starterPickup);
 
-  function update(dt, elapsed) {
-    const wp = waterGeo.attributes.position;
-    for (let i = 0; i < wp.count; i++) {
-      const wx = wp.getX(i);
-      const wz = wp.getZ(i);
-      const wave =
-        Math.sin(wx * 0.14 + elapsed * 1.4) * 0.14 +
-        Math.cos(wz * 0.22 + elapsed * 1.9) * 0.12;
-      wp.setY(i, baseWaterY[i] + wave);
-    }
-    wp.needsUpdate = true;
-    waterGeo.computeVertexNormals();
+  const extras = decorateShore(scene, colliders, woodMat, postMat);
+  const office = buildBeachOffice(scene, colliders, woodMat, postMat);
+  const warehouse = buildWarehouse(scene, textures, colliders, createSignMesh);
+  const updateRoad = buildRoad(scene);
 
-    foamStrip.position.z = -2.1 + Math.sin(elapsed * 1.25) * 0.7;
-    foamMat.opacity = 0.4 + Math.sin(elapsed * 1.25) * 0.2;
+  function update(dt, elapsed) {
+    updateRoad(dt);
+    extras(elapsed);
+    waterUniforms.uTime.value = elapsed;
 
     boat.position.y = 0.12 + Math.sin(elapsed * 1.1) * 0.15;
     boat.rotation.z = Math.sin(elapsed * 0.9) * 0.05;
@@ -616,11 +864,13 @@ export function buildBeachWorld(textures) {
   return {
     scene,
     spawn: { x: 0, z: 12.2, yaw: 0 },
+    office,
+    warehouse,
     starterPos,
     starterPickup,
     kioskPos,
-    beachBounds: { minX: -62, maxX: 62, minZ: -1.2, maxZ: 68 },
-    playerBounds: { minX: -72, maxX: 72, minZ: -2.8, maxZ: 76 },
+    beachBounds: { minX: -58, maxX: 58, minZ: -0.6, maxZ: 23 },
+    playerBounds: { minX: -72, maxX: 72, minZ: -2.8, maxZ: 70 },
     colliders,
     getHeight: (x, z) => getSurface(x, z).y,
     getSurface,
@@ -628,891 +878,3 @@ export function buildBeachWorld(textures) {
   };
 }
 
-// ------------------------------------------------------------
-// 2. FABRIK-WELT (Kapitel 3 bis 6 — Industrial Twilight)
-// ------------------------------------------------------------
-
-export function buildFactoryWorld(textures, renderer = null) {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x101827);
-  scene.fog = new THREE.FogExp2(0x131c2e, 0.0082);
-
-  const envTex = createTwilightEnvMap(renderer);
-  if (envTex) scene.environment = envTex;
-
-  const rnd = seededRand(98765);
-  const colliders = [];
-
-  scene.add(createSkyDome('#07101f', '#172742', '#4a3531', new THREE.Vector3(-0.35, 0.14, -1), '#ff9c54'));
-
-  const hemi = new THREE.HemisphereLight(0x8bb4e8, 0x2b2d34, 0.65);
-  scene.add(hemi);
-
-  const duskLight = new THREE.DirectionalLight(0xffcaa0, 1.35);
-  duskLight.position.set(-28, 38, -42);
-  duskLight.castShadow = true;
-  duskLight.shadow.mapSize.set(2048, 2048);
-  duskLight.shadow.camera.near = 5;
-  duskLight.shadow.camera.far = 140;
-  duskLight.shadow.camera.left = -52;
-  duskLight.shadow.camera.right = 52;
-  duskLight.shadow.camera.top = 52;
-  duskLight.shadow.camera.bottom = -52;
-  duskLight.shadow.bias = -0.0005;
-  scene.add(duskLight);
-
-  // --- PBR-Materialien ---
-  const asphaltPbr = textures && textures.asphalt ? clonePBR(textures.asphalt, 18, 14) : null;
-  const yardMat = new THREE.MeshStandardMaterial({
-    color: asphaltPbr ? 0xcfd6de : 0x2f343c,
-    map: asphaltPbr ? asphaltPbr.map : null,
-    normalMap: asphaltPbr ? asphaltPbr.normalMap : null,
-    roughnessMap: asphaltPbr ? asphaltPbr.roughnessMap : null,
-    roughness: asphaltPbr ? 1.0 : 0.72,
-    metalness: 0.12,
-    envMapIntensity: 1.35,
-  });
-
-  const roadPbr = textures && textures.asphalt ? clonePBR(textures.asphalt, 24, 3) : null;
-  const roadMat = new THREE.MeshStandardMaterial({
-    color: roadPbr ? 0xb8c0cc : 0x22262e,
-    map: roadPbr ? roadPbr.map : null,
-    normalMap: roadPbr ? roadPbr.normalMap : null,
-    roughnessMap: roadPbr ? roadPbr.roughnessMap : null,
-    roughness: roadPbr ? 1.0 : 0.55,
-    metalness: 0.15,
-    envMapIntensity: 1.6,
-  });
-
-  const concretePbr = textures && textures.concrete ? clonePBR(textures.concrete, 6, 6) : null;
-  const hallFloorMat = new THREE.MeshStandardMaterial({
-    color: concretePbr ? 0xbcc2c8 : 0x565c64,
-    map: concretePbr ? concretePbr.map : null,
-    normalMap: concretePbr ? concretePbr.normalMap : null,
-    roughnessMap: concretePbr ? concretePbr.roughnessMap : null,
-    roughness: concretePbr ? 1.0 : 0.85,
-    metalness: 0.08,
-  });
-
-  const brickPbr = textures && textures.brick ? clonePBR(textures.brick, 4, 2) : null;
-  const brickMat = new THREE.MeshStandardMaterial({
-    color: brickPbr ? 0xe6d6cb : 0x7b4c3d,
-    map: brickPbr ? brickPbr.map : null,
-    normalMap: brickPbr ? brickPbr.normalMap : null,
-    roughnessMap: brickPbr ? brickPbr.roughnessMap : null,
-    roughness: brickPbr ? 1.0 : 0.9,
-    metalness: 0.02,
-  });
-
-  const steelPbr = textures && textures.rustMetal ? clonePBR(textures.rustMetal, 2, 2) : null;
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    map: steelPbr ? steelPbr.map : null,
-    normalMap: steelPbr ? steelPbr.normalMap : null,
-    roughnessMap: steelPbr ? steelPbr.roughnessMap : null,
-    roughness: steelPbr ? 1.0 : 0.48,
-    metalness: 0.82,
-  });
-
-  const hazardPbr = textures && textures.hazard ? clonePBR(textures.hazard, 4, 1) : null;
-  const hazardMat = new THREE.MeshStandardMaterial({
-    map: hazardPbr ? hazardPbr.map : null,
-    roughnessMap: hazardPbr ? hazardPbr.roughnessMap : null,
-    color: hazardPbr ? 0xffffff : 0xeab308,
-    roughness: 0.55,
-    metalness: 0.2,
-  });
-
-  // --- Außen-Gelände & Asphaltstraße ---
-  const outerGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(280, 280),
-    new THREE.MeshStandardMaterial({ color: 0x1b2620, roughness: 0.98 })
-  );
-  outerGround.rotation.x = -Math.PI / 2;
-  outerGround.position.y = -0.06;
-  scene.add(outerGround);
-
-  const yardFloor = new THREE.Mesh(new THREE.PlaneGeometry(92, 74), yardMat);
-  yardFloor.rotation.x = -Math.PI / 2;
-  yardFloor.position.set(0, -0.02, -4);
-  yardFloor.receiveShadow = true;
-  scene.add(yardFloor);
-
-  const roadZ = -38;
-  const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(240, 11.4), roadMat);
-  roadMesh.rotation.x = -Math.PI / 2;
-  roadMesh.position.set(0, 0.0, roadZ);
-  roadMesh.receiveShadow = true;
-  scene.add(roadMesh);
-
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xd9dce0 });
-  const dashes = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 0.22), stripeMat, 36);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < 36; i++) {
-    dummy.position.set(-108 + i * 6.2, 0.015, roadZ);
-    dummy.rotation.set(-Math.PI / 2, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    dashes.setMatrixAt(i, dummy.matrix);
-  }
-  dashes.instanceMatrix.needsUpdate = true;
-  scene.add(dashes);
-
-  for (const rz of [roadZ - 5.2, roadZ + 5.2]) {
-    const edge = new THREE.Mesh(new THREE.PlaneGeometry(240, 0.16), stripeMat);
-    edge.rotation.x = -Math.PI / 2;
-    edge.position.set(0, 0.015, rz);
-    scene.add(edge);
-  }
-
-  // Zaunpfosten & Querlatten rund um den Betriebshof
-  const fencePosts = [];
-  for (let x = -42; x <= 42; x += 6) {
-    fencePosts.push([x, -31]);
-    fencePosts.push([x, 30]);
-  }
-  for (let z = -25; z <= 24; z += 6) {
-    fencePosts.push([-42, z]);
-    fencePosts.push([42, z]);
-  }
-  const postInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 2.2, 0.18), steelMat, fencePosts.length);
-  fencePosts.forEach(([fx, fz], idx) => {
-    dummy.position.set(fx, 1.1, fz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    postInst.setMatrixAt(idx, dummy.matrix);
-  });
-  postInst.instanceMatrix.needsUpdate = true;
-  scene.add(postInst);
-
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.45 });
-  const fenceWalls = [
-    [0, -31, 84, 0.14],
-    [0, 30, 84, 0.14],
-    [-42, -0.5, 0.14, 61],
-    [42, -0.5, 0.14, 61],
-  ];
-  for (const [fx, fz, fw, fd] of fenceWalls) {
-    const lowRail = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.25, fd), railMat);
-    lowRail.position.set(fx, 1.0, fz);
-    const highRail = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.12, fd), railMat);
-    highRail.position.set(fx, 2.1, fz);
-    scene.add(lowRail, highRail);
-  }
-
-  // --- Start-Werkstatt (X: -12..12, Z: -8..16) mit Loch für das Bohrloch ---
-  const workshopFloorShape = new THREE.Shape();
-  workshopFloorShape.moveTo(-12, -16);
-  workshopFloorShape.lineTo(12, -16);
-  workshopFloorShape.lineTo(12, 8);
-  workshopFloorShape.lineTo(-12, 8);
-  workshopFloorShape.closePath();
-
-  const holePath = new THREE.Path();
-  const boreholePos = { x: 0, z: 6 };
-  const boreholeRadius = 2.35;
-  holePath.absarc(boreholePos.x, -boreholePos.z, boreholeRadius, 0, Math.PI * 2, true);
-  workshopFloorShape.holes.push(holePath);
-
-  const wsFloorGeo = new THREE.ShapeGeometry(workshopFloorShape, 36);
-  wsFloorGeo.rotateX(-Math.PI / 2);
-  const wsUv = wsFloorGeo.attributes.uv;
-  for (let i = 0; i < wsUv.count; i++) {
-    wsUv.setXY(i, wsUv.getX(i) * 0.12, wsUv.getY(i) * 0.12);
-  }
-  const wsFloor = new THREE.Mesh(wsFloorGeo, hallFloorMat);
-  wsFloor.position.y = 0.02;
-  wsFloor.receiveShadow = true;
-  scene.add(wsFloor);
-
-  const addWall = (x, y, z, w, h, d, mat = brickMat, withCol = true) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    scene.add(m);
-    if (withCol) {
-      colliders.push({
-        minX: x - w / 2,
-        maxX: x + w / 2,
-        minZ: z - d / 2,
-        maxZ: z + d / 2,
-      });
-    }
-    return m;
-  };
-
-  addWall(-8.1, 3.1, -8, 7.8, 6.2, 0.5);
-  addWall(8.1, 3.1, -8, 7.8, 6.2, 0.5);
-  addWall(0, 5.3, -8, 8.6, 1.8, 0.5, steelMat, false);
-  addWall(0, 3.1, 16, 24.5, 6.2, 0.5);
-  addWall(-12, 3.1, 4, 0.5, 6.2, 24.5);
-  addWall(12, 3.1, -4, 0.5, 6.2, 8.2);
-  addWall(12, 3.1, 12, 0.5, 6.2, 8.2);
-  addWall(12, 5.4, 4, 0.5, 1.6, 8.4, steelMat, false);
-
-  const wsRoof = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.4, 24.8), steelMat);
-  wsRoof.position.set(0, 6.4, 4);
-  wsRoof.castShadow = true;
-  wsRoof.receiveShadow = true;
-  scene.add(wsRoof);
-  for (const bz of [-3, 4, 11]) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(23.8, 0.36, 0.38), steelMat);
-    beam.position.set(0, 6.0, bz);
-    scene.add(beam);
-  }
-
-  // Emissive Hallenlampen + volumetrische Lichtkegel
-  const wsLampPos = [
-    [-5.5, 5.85, 0], [5.5, 5.85, 0],
-    [-5.5, 5.85, 10], [5.5, 5.85, 10],
-    [0, 5.85, 6],
-  ];
-  for (const [lx, ly, lz] of wsLampPos) {
-    const bulb = new THREE.Mesh(
-      new THREE.BoxGeometry(1.9, 0.14, 0.34),
-      new THREE.MeshStandardMaterial({ color: 0xfff0d4, emissive: new THREE.Color(0xffcf87), emissiveIntensity: 2.2 })
-    );
-    bulb.position.set(lx, ly, lz);
-    scene.add(bulb);
-    const cone = createVolumetricCone(4.0, 5.8, 0xffd194, 0.065);
-    cone.position.set(lx, ly, lz);
-    scene.add(cone);
-  }
-  const wsMainLight = new THREE.PointLight(0xffd7a3, 18, 28, 1.35);
-  wsMainLight.position.set(0, 5.1, 4);
-  scene.add(wsMainLight);
-
-  const hallHeader = createSignMesh('SCHROTT-WERKSTATT', 'BOHRLOCH · SORTIERUNG · DROHNEN', 5.8, 1.15, {
-    bg: '#101827',
-    fg: '#f8fafc',
-    accent: '#f59e0b',
-    emissive: 1.3,
-  });
-  hallHeader.position.set(0, 5.2, -8.36);
-  hallHeader.rotation.y = Math.PI;
-  scene.add(hallHeader);
-
-  // --- Rolltor zur Großen Fabrikhalle (X = 12, Z = 0..8) ---
-  const hallDoorMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 4.6, 8.0),
-    hazardMat
-  );
-  hallDoorMesh.position.set(12, 2.3, 4);
-  hallDoorMesh.castShadow = true;
-  scene.add(hallDoorMesh);
-  const hallDoorCollider = { minX: 11.6, maxX: 12.4, minZ: 0.0, maxZ: 8.0 };
-  colliders.push(hallDoorCollider);
-
-  const hallDoorSign = createSignMesh('GROSSE HALLE', 'FREISCHALTEN: 1.800 €', 3.4, 0.85, {
-    bg: '#1b1e26',
-    fg: '#fef08a',
-    accent: '#ef4444',
-    emissive: 1.1,
-  });
-  hallDoorSign.position.set(11.65, 5.05, 4);
-  hallDoorSign.rotation.y = -Math.PI / 2;
-  scene.add(hallDoorSign);
-
-  // --- Große Fabrikhalle (X: 12..40, Z: -8..18) ---
-  const bigFloor = new THREE.Mesh(new THREE.PlaneGeometry(28, 26), hallFloorMat);
-  bigFloor.rotation.x = -Math.PI / 2;
-  bigFloor.position.set(26, 0.02, 5);
-  bigFloor.receiveShadow = true;
-  scene.add(bigFloor);
-
-  addWall(26, 4.1, -8, 28.5, 8.2, 0.5);
-  addWall(26, 4.1, 18, 28.5, 8.2, 0.5);
-  addWall(40, 4.1, 5, 0.5, 8.2, 26.5);
-  const bigRoof = new THREE.Mesh(new THREE.BoxGeometry(28.6, 0.45, 26.6), steelMat);
-  bigRoof.position.set(26, 8.3, 5);
-  scene.add(bigRoof);
-
-  const winMat = new THREE.MeshStandardMaterial({
-    color: 0xbfe7ff,
-    emissive: new THREE.Color(0x52a8e8),
-    emissiveIntensity: 1.5,
-  });
-  for (const wz of [-2, 5, 12]) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.4), winMat);
-    win.position.set(39.7, 6.2, wz);
-    win.rotation.y = -Math.PI / 2;
-    scene.add(win);
-  }
-  const bigLight = new THREE.PointLight(0x9bd6ff, 22, 34, 1.3);
-  bigLight.position.set(26, 7.2, 5);
-  scene.add(bigLight);
-  for (const bx of [20, 32]) {
-    const bigBulb = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.16, 0.45),
-      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: new THREE.Color(0x38bdf8), emissiveIntensity: 2.0 })
-    );
-    bigBulb.position.set(bx, 7.9, 5);
-    scene.add(bigBulb);
-    const bigCone = createVolumetricCone(6.0, 7.7, 0x7dd3fc, 0.055);
-    bigCone.position.set(bx, 7.9, 5);
-    scene.add(bigCone);
-  }
-
-  // Drohnen-Landeplatz in der großen Halle
-  const dronePadPos = { x: 26, z: 5 };
-  const padBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.1, 3.3, 0.09, 32),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 })
-  );
-  padBase.position.set(dronePadPos.x, 0.05, dronePadPos.z);
-  const padRing = new THREE.Mesh(
-    new THREE.RingGeometry(2.35, 2.7, 36),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
-  );
-  padRing.rotation.x = -Math.PI / 2;
-  padRing.position.set(dronePadPos.x, 0.11, dronePadPos.z);
-  const padH = createSignMesh('DROHNEN-PAD', 'AUTOMATISCHER START', 3.4, 0.85, {
-    bg: '#091524',
-    fg: '#e0f2fe',
-    accent: '#38bdf8',
-    emissive: 1.4,
-  });
-  padH.position.set(dronePadPos.x, 6.4, 17.6);
-  padH.rotation.y = Math.PI;
-  scene.add(padBase, padRing, padH);
-
-  // --- DAS BOHRLOCH (endliche Erdschichten in Start-Werkstatt) ---
-  const rockPbr = textures && textures.rock ? clonePBR(textures.rock, 5, 6) : null;
-  const shaftMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: rockPbr ? rockPbr.map : null,
-    normalMap: rockPbr ? rockPbr.normalMap : null,
-    roughnessMap: rockPbr ? rockPbr.roughnessMap : null,
-    roughness: 0.94,
-    side: THREE.BackSide,
-  });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(boreholeRadius, boreholeRadius, 16, 32, 1, true), shaftMat);
-  shaft.position.set(boreholePos.x, -8.0, boreholePos.z);
-  scene.add(shaft);
-
-  const boreholeFloorMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(BOREHOLE_LAYERS[0].color),
-    normalMap: rockPbr ? rockPbr.normalMap : null,
-    roughness: 0.95,
-  });
-  const boreholeFloor = new THREE.Mesh(new THREE.CircleGeometry(boreholeRadius + 0.05, 32), boreholeFloorMat);
-  boreholeFloor.rotation.x = -Math.PI / 2;
-  boreholeFloor.position.set(boreholePos.x, -0.85, boreholePos.z);
-  scene.add(boreholeFloor);
-
-  const pitScrapGroup = new THREE.Group();
-  pitScrapGroup.position.set(boreholePos.x, -0.8, boreholePos.z);
-  const pitMiniMat = [
-    new THREE.MeshStandardMaterial({ color: 0xc86a3a, metalness: 0.9, roughness: 0.28 }),
-    new THREE.MeshStandardMaterial({ color: 0x6e7681, metalness: 0.82, roughness: 0.5 }),
-    new THREE.MeshStandardMaterial({ color: 0xd4a13e, metalness: 0.9, roughness: 0.24 }),
-    new THREE.MeshStandardMaterial({ color: 0x16a34a, metalness: 0.5, roughness: 0.38 }),
-  ];
-  const pitPieces = [];
-  for (let i = 0; i < 16; i++) {
-    const piece = new THREE.Mesh(
-      i % 2 === 0 ? new THREE.BoxGeometry(0.45, 0.26, 0.55) : new THREE.DodecahedronGeometry(0.3, 0),
-      pitMiniMat[i % pitMiniMat.length]
-    );
-    const ang = (i / 16) * Math.PI * 2 + rnd() * 0.3;
-    const rad = 0.45 + rnd() * 1.45;
-    piece.position.set(Math.cos(ang) * rad, 0.14 + rnd() * 0.25, Math.sin(ang) * rad);
-    piece.rotation.set(rnd(), rnd(), rnd());
-    pitScrapGroup.add(piece);
-    pitPieces.push(piece);
-  }
-  scene.add(pitScrapGroup);
-
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(boreholeRadius + 0.12, 0.17, 12, 40), hazardMat);
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(boreholePos.x, 0.08, boreholePos.z);
-  scene.add(collar);
-  colliders.push({
-    minX: boreholePos.x - 1.9,
-    maxX: boreholePos.x + 1.9,
-    minZ: boreholePos.z - 1.9,
-    maxZ: boreholePos.z + 1.9,
-  });
-
-  // Überkopf-Bohrturm direkt über dem Bohrloch
-  const gantry = new THREE.Group();
-  gantry.position.set(boreholePos.x, 0, boreholePos.z);
-  for (const sx of [-2.55, 2.55]) {
-    const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.4, 0.24), steelMat);
-    leg1.position.set(sx, 2.7, -0.5);
-    const leg2 = leg1.clone();
-    leg2.position.z = 0.5;
-    gantry.add(leg1, leg2);
-  }
-  const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.38, 1.35), steelMat);
-  crossBeam.position.set(0, 5.3, 0);
-  gantry.add(crossBeam);
-
-  const mainAuger = new THREE.Group();
-  mainAuger.position.set(0, 2.6, 0);
-  const shaftRod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 5.6, 16), steelMat);
-  mainAuger.add(shaftRod);
-  for (let i = 0; i < 12; i++) {
-    const f = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.055, 8, 22), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.94, roughness: 0.22 }));
-    f.rotation.x = Math.PI / 2 + 0.22;
-    f.position.y = -2.2 + i * 0.34;
-    mainAuger.add(f);
-  }
-  const headTip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 8), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.92, roughness: 0.18 }));
-  headTip.rotation.x = Math.PI;
-  headTip.position.y = -2.8;
-  mainAuger.add(headTip);
-  gantry.add(mainAuger);
-
-  const pitGlow = new THREE.PointLight(0xf59e0b, 6.5, 10);
-  pitGlow.position.set(0, 0.9, 0);
-  gantry.add(pitGlow);
-  enableShadows(gantry);
-  scene.add(gantry);
-
-  // Live-Bohrer-Terminal am Rand des Lochs
-  const drillTerminalPos = { x: -3.5, z: 6 };
-  const terminal = new THREE.Group();
-  terminal.position.set(drillTerminalPos.x, 0, drillTerminalPos.z);
-  const termBase = new THREE.Mesh(
-    new THREE.BoxGeometry(0.95, 1.35, 0.75),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.35 })
-  );
-  termBase.position.y = 0.68;
-  terminal.add(termBase);
-
-  const displayCanvas = document.createElement('canvas');
-  displayCanvas.width = 512;
-  displayCanvas.height = 256;
-  const displayCtx = displayCanvas.getContext('2d');
-  const displayTex = new THREE.CanvasTexture(displayCanvas);
-  displayTex.colorSpace = THREE.SRGBColorSpace;
-  const screenMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.84, 0.44),
-    new THREE.MeshStandardMaterial({
-      map: displayTex,
-      emissiveMap: displayTex,
-      emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 1.25,
-    })
-  );
-  screenMesh.position.set(-0.49, 1.18, 0);
-  screenMesh.rotation.y = -Math.PI / 2;
-  terminal.add(screenMesh);
-  const screenMeshBack = screenMesh.clone();
-  screenMeshBack.position.x = 0.49;
-  screenMeshBack.rotation.y = Math.PI / 2;
-  terminal.add(screenMeshBack);
-
-  const termSign = createSignMesh('BOHRER [E]', 'TIEFER BOHREN', 1.4, 0.42, {
-    bg: '#1c1917',
-    fg: '#fef08a',
-    accent: '#f59e0b',
-    emissive: 1.3,
-  });
-  termSign.position.set(0, 1.82, 0);
-  terminal.add(termSign);
-  scene.add(terminal);
-  colliders.push({ minX: drillTerminalPos.x - 0.65, maxX: drillTerminalPos.x + 0.65, minZ: drillTerminalPos.z - 0.55, maxZ: drillTerminalPos.z + 0.55 });
-
-  function updateDrillDisplay(borehole) {
-    const layer = BOREHOLE_LAYERS[borehole.layerIndex] || BOREHOLE_LAYERS[0];
-    const rem = borehole.layerRemaining[borehole.layerIndex] || 0;
-
-    displayCtx.fillStyle = '#07111e';
-    displayCtx.fillRect(0, 0, 512, 256);
-    displayCtx.strokeStyle = '#f59e0b';
-    displayCtx.lineWidth = 8;
-    displayCtx.strokeRect(4, 4, 504, 248);
-
-    displayCtx.fillStyle = '#facc15';
-    displayCtx.font = 'bold 34px monospace';
-    displayCtx.fillText(`TIEFE: ${borehole.depth.toFixed(1)} m  (T${borehole.drillTier})`, 26, 56);
-
-    displayCtx.fillStyle = '#38bdf8';
-    displayCtx.font = 'bold 26px sans-serif';
-    displayCtx.fillText(layer.name.toUpperCase(), 26, 108);
-
-    displayCtx.fillStyle = rem > 0 ? '#4ade80' : '#f87171';
-    displayCtx.font = 'bold 28px monospace';
-    displayCtx.fillText(`SCHICHT-VORRAT: ${rem}`, 26, 158);
-
-    displayCtx.fillStyle = '#f8fafc';
-    displayCtx.font = 'bold 26px monospace';
-    displayCtx.fillText(`LOSE IM LOCH: ${borehole.exposedScrap} Teile`, 26, 206);
-    displayTex.needsUpdate = true;
-
-    const depthY = -0.85 - Math.min(80, borehole.depth) * 0.145;
-    boreholeFloor.position.y = depthY;
-    boreholeFloorMat.color.set(layer.color);
-    pitScrapGroup.position.y = depthY + 0.05;
-    pitPieces.forEach((p, idx) => {
-      p.visible = idx < Math.max(0, borehole.exposedScrap);
-    });
-  }
-
-  // --- Versandkiste in der Start-Werkstatt ---
-  const shippingPos = { x: -9.6, z: -1.5 };
-  const shipper = new THREE.Group();
-  shipper.position.set(shippingPos.x, 0, shippingPos.z);
-  const sBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.25, 2.4), hazardMat);
-  sBase.position.y = 0.12;
-  const sBox = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.3, 2.1), new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.45, metalness: 0.4 }));
-  sBox.position.y = 0.85;
-  const sSign = createSignMesh('VERSANDKISTE', 'HAND-VERKAUF [E]', 2.2, 0.58, {
-    bg: '#052e16',
-    fg: '#bbf7d0',
-    accent: '#22c55e',
-    emissive: 1.4,
-  });
-  sSign.position.set(0.3, 2.15, 0);
-  sSign.rotation.y = Math.PI / 2;
-  shipper.add(sBase, sBox, sSign);
-  enableShadows(shipper);
-  scene.add(shipper);
-  colliders.push({ minX: shippingPos.x - 1.15, maxX: shippingPos.x + 1.15, minZ: shippingPos.z - 1.25, maxZ: shippingPos.z + 1.25 });
-
-  // --- Drohnen-Werkbank in der Start-Werkstatt ---
-  const workbenchPos = { x: 9.6, z: -1.5 };
-  const bench = new THREE.Group();
-  bench.position.set(workbenchPos.x, 0, workbenchPos.z);
-  const bTop = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 2.9), new THREE.MeshStandardMaterial({ color: 0x3b4453, metalness: 0.55, roughness: 0.4 }));
-  bTop.position.y = 1.02;
-  for (const ox of [-0.72, 0.72]) {
-    for (const oz of [-1.25, 1.25]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), steelMat);
-      leg.position.set(ox, 0.5, oz);
-      bench.add(leg);
-    }
-  }
-  const holoDrone = createDroneModel();
-  holoDrone.position.set(0, 1.55, 0);
-  holoDrone.scale.setScalar(0.88);
-  bench.add(bTop, holoDrone);
-
-  const bSign = createSignMesh('WERKBANK [E]', 'DROHNE BAUEN', 2.4, 0.6, {
-    bg: '#0b182c',
-    fg: '#e0f2fe',
-    accent: '#38bdf8',
-    emissive: 1.5,
-  });
-  bSign.position.set(-0.2, 2.45, 0);
-  bSign.rotation.y = -Math.PI / 2;
-  bench.add(bSign);
-  const benchLight = new THREE.PointLight(0x38bdf8, 5, 7);
-  benchLight.position.set(-0.5, 2.0, 0);
-  bench.add(benchLight);
-  enableShadows(bench);
-  scene.add(bench);
-  colliders.push({ minX: workbenchPos.x - 1.0, maxX: workbenchPos.x + 1.0, minZ: workbenchPos.z - 1.55, maxZ: workbenchPos.z + 1.55 });
-
-  // --- Begehbarer SCRAP-TECH SHOP auf dem Hof ---
-  const shopPos = { x: -12, z: -20 };
-  const shopCounterPos = { x: -12, z: -17.0 };
-  const shop = new THREE.Group();
-  shop.position.set(shopPos.x, 0, shopPos.z);
-
-  const sFloor = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.18, 5.8), hallFloorMat);
-  sFloor.position.y = 0.08;
-  const sBack = new THREE.Mesh(new THREE.BoxGeometry(8.4, 4.0, 0.35), brickMat);
-  sBack.position.set(0, 2.1, -2.7);
-  const sLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.0, 5.6), brickMat);
-  sLeft.position.set(-4.05, 2.1, 0);
-  const sRight = sLeft.clone();
-  sRight.position.x = 4.05;
-  const sRoof = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.36, 6.6), steelMat);
-  sRoof.position.set(0, 4.2, 0.25);
-
-  const sCounter = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.15, 1.0), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.5 }));
-  sCounter.position.set(0, 0.68, 1.75);
-  const sGlowEdge = new THREE.Mesh(
-    new THREE.BoxGeometry(6.25, 0.09, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: new THREE.Color(0xf59e0b), emissiveIntensity: 2.0 })
-  );
-  sGlowEdge.position.set(0, 1.24, 2.25);
-
-  const shopSign = createSignMesh('SCRAP-TECH SHOP', 'MASCHINEN · BOHRKOPF · HALLE [E]', 6.2, 1.25, {
-    bg: '#111827',
-    fg: '#fef9c3',
-    accent: '#f59e0b',
-    emissive: 1.7,
-  });
-  shopSign.position.set(0, 4.8, 3.05);
-
-  const shopLight = new THREE.PointLight(0xffcf87, 14, 16);
-  shopLight.position.set(0, 3.4, 1.8);
-  const shopCone = createVolumetricCone(3.4, 3.7, 0xffd089, 0.085);
-  shopCone.position.set(0, 3.9, 1.8);
-
-  const shelf = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.4, 0.65), steelMat);
-  shelf.position.set(0, 1.35, -2.0);
-  shop.add(sFloor, sBack, sLeft, sRight, sRoof, sCounter, sGlowEdge, shopSign, shopLight, shopCone, shelf);
-  enableShadows(shop);
-  scene.add(shop);
-  colliders.push({ minX: shopPos.x - 4.3, maxX: shopPos.x + 4.3, minZ: shopPos.z - 2.9, maxZ: shopPos.z + 2.15 });
-
-  // --- Instanzierte Industrie-Umgebung ---
-  const lampCount = 16;
-  const poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.14, 7.2, 8), steelMat, lampCount);
-  const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffe8bf, emissive: new THREE.Color(0xffb85c), emissiveIntensity: 2.3 });
-  const bulbInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.2, 0.42), bulbMat, lampCount);
-  for (let i = 0; i < lampCount; i++) {
-    const side = i < 8 ? 1 : -1;
-    const lx = -66 + (i % 8) * 19;
-    const lz = side > 0 ? roadZ + 6.2 : roadZ - 6.2;
-    dummy.position.set(lx, 3.6, lz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    poleInst.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(lx, 7.2, lz - side * 1.1);
-    dummy.updateMatrix();
-    bulbInst.setMatrixAt(i, dummy.matrix);
-
-    if (i % 2 === 0) {
-      const cone = createVolumetricCone(3.6, 7.2, 0xffca7a, 0.06);
-      cone.position.set(lx, 7.1, lz - side * 1.1);
-      scene.add(cone);
-    }
-  }
-  poleInst.instanceMatrix.needsUpdate = true;
-  bulbInst.instanceMatrix.needsUpdate = true;
-  scene.add(poleInst, bulbInst);
-
-  const bCount = 26;
-  const bMat = new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.88, metalness: 0.22 });
-  const bInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bMat, bCount);
-  const wInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.14, 1.02), winMat, bCount * 2);
-  const col = new THREE.Color();
-  let wi = 0;
-  for (let i = 0; i < bCount; i++) {
-    const ang = (i / bCount) * Math.PI * 2;
-    const dist = 62 + rnd() * 34;
-    const bx = Math.cos(ang) * dist;
-    const bz = Math.sin(ang) * dist - 6;
-    if (Math.abs(bz - roadZ) < 12) continue;
-    const bw = 11 + rnd() * 14;
-    const bh = 8 + rnd() * 16;
-    const bd = 10 + rnd() * 12;
-    dummy.position.set(bx, bh / 2 - 0.1, bz);
-    dummy.rotation.set(0, rnd() * Math.PI * 0.5, 0);
-    dummy.scale.set(bw, bh, bd);
-    dummy.updateMatrix();
-    bInst.setMatrixAt(i, dummy.matrix);
-    col.setHSL(0.6 + (rnd() - 0.5) * 0.05, 0.18, 0.2 + rnd() * 0.1);
-    bInst.setColorAt(i, col);
-
-    for (let f = 0; f < 2; f++) {
-      dummy.position.set(bx, 3 + f * (bh * 0.35), bz);
-      dummy.scale.set(bw * 0.88, 1.0, bd * 0.98);
-      dummy.updateMatrix();
-      wInst.setMatrixAt(wi++, dummy.matrix);
-    }
-  }
-  bInst.instanceMatrix.needsUpdate = true;
-  if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
-  wInst.count = wi;
-  wInst.instanceMatrix.needsUpdate = true;
-  scene.add(bInst, wInst);
-
-  const treeSpots = [];
-  for (let i = 0; i < 190; i++) {
-    const tx = (rnd() - 0.5) * 185;
-    const tz = (rnd() - 0.5) * 145 - 6;
-    if (tx > -45 && tx < 45 && tz > -33 && tz < 33) continue;
-    if (Math.abs(tz - roadZ) < 9) continue;
-    treeSpots.push([tx, tz]);
-  }
-  const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.26, 2.4, 7), new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.94 }), treeSpots.length);
-  const pineInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.75, 5.2, 8), new THREE.MeshStandardMaterial({ color: 0x264b34, roughness: 0.88 }), treeSpots.length);
-  treeSpots.forEach(([tx, tz], idx) => {
-    const s = 0.72 + rnd() * 0.88;
-    dummy.position.set(tx, 1.15 * s, tz);
-    dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
-    dummy.scale.setScalar(s);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(tx, 4.1 * s, tz);
-    dummy.scale.set(s, s * (0.9 + rnd() * 0.4), s);
-    dummy.updateMatrix();
-    pineInst.setMatrixAt(idx, dummy.matrix);
-    col.setHSL(0.35 + (rnd() - 0.5) * 0.06, 0.34, 0.22 + rnd() * 0.1);
-    pineInst.setColorAt(idx, col);
-  });
-  trunkInst.instanceMatrix.needsUpdate = true;
-  pineInst.instanceMatrix.needsUpdate = true;
-  if (pineInst.instanceColor) pineInst.instanceColor.needsUpdate = true;
-  scene.add(trunkInst, pineInst);
-
-  const crateSpots = [
-    [-26, -10], [-28, -10], [-27, -12], [-34, 8], [-34, 10],
-    [16, -24], [18, -24], [24, -18], [32, -26], [-24, 18],
-  ];
-  const crateInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 1.3, 1.3), new THREE.MeshStandardMaterial({ color: 0x8b6239, roughness: 0.88 }), crateSpots.length);
-  crateSpots.forEach(([cx, cz], idx) => {
-    dummy.position.set(cx, 0.65, cz);
-    dummy.rotation.set(0, rnd() * 0.6, 0);
-    dummy.scale.setScalar(0.88 + rnd() * 0.26);
-    dummy.updateMatrix();
-    crateInst.setMatrixAt(idx, dummy.matrix);
-  });
-  crateInst.instanceMatrix.needsUpdate = true;
-  scene.add(crateInst);
-
-  const drumSpots = [
-    [-19, -12], [-20, -13], [-21, -11.5], [15, -14], [16.2, -14.4],
-    [35, -12], [35.9, -13.2], [-30, 14], [-31, 15.1],
-  ];
-  const drumInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 14), steelMat, drumSpots.length);
-  drumSpots.forEach(([dx, dz], idx) => {
-    dummy.position.set(dx, 0.58, dz);
-    dummy.rotation.set(0, rnd() * Math.PI, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    drumInst.setMatrixAt(idx, dummy.matrix);
-    col.setHSL(rnd() > 0.5 ? 0.04 : 0.58, 0.55, 0.36);
-    drumInst.setColorAt(idx, col);
-  });
-  drumInst.instanceMatrix.needsUpdate = true;
-  if (drumInst.instanceColor) drumInst.instanceColor.needsUpdate = true;
-  scene.add(drumInst);
-
-  // --- Vorbeifahrende Autos & LKW auf der Hauptstraße ---
-  const traffic = [];
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: new THREE.Color(0xfff4c2), emissiveIntensity: 2.8 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: new THREE.Color(0xef4444), emissiveIntensity: 2.6 });
-  const carColors = [0xdc2626, 0x2563eb, 0xe2e8f0, 0x16a34a, 0xf59e0b, 0x334155];
-
-  for (let i = 0; i < 8; i++) {
-    const dir = i % 2 === 0 ? 1 : -1;
-    const isTruck = i % 4 === 0;
-    const car = new THREE.Group();
-    const paint = new THREE.MeshPhysicalMaterial({
-      color: carColors[i % carColors.length],
-      metalness: 0.65,
-      roughness: 0.24,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
-    });
-    const len = isTruck ? 7.6 : 4.2;
-    const hBody = isTruck ? 1.45 : 0.78;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(len, hBody, 1.95), paint);
-    body.position.y = 0.72;
-    car.add(body);
-
-    const cab = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, isTruck ? 1.35 : 0.65, 1.78),
-      new THREE.MeshStandardMaterial({ color: isTruck ? 0xf8fafc : 0x1e293b, roughness: 0.25, metalness: 0.6 })
-    );
-    cab.position.set(isTruck ? 2.2 : -0.1, isTruck ? 1.75 : 1.32, 0);
-    car.add(cab);
-
-    if (isTruck) {
-      const cargo = new THREE.Mesh(new THREE.BoxGeometry(5.1, 2.2, 2.02), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 }));
-      cargo.position.set(-1.15, 2.05, 0);
-      car.add(cargo);
-    }
-
-    for (const sz of [-0.62, 0.62]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.34), headMat);
-      hl.position.set(len / 2 + 0.04, 0.76, sz);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.38), tailMat);
-      tl.position.set(-len / 2 - 0.03, 0.76, sz);
-      car.add(hl, tl);
-    }
-    const beam = createVolumetricCone(1.5, 6.2, 0xfff1c4, 0.08);
-    beam.rotation.z = Math.PI / 2;
-    beam.position.set(len / 2 + 0.15, 0.72, 0);
-    car.add(beam);
-
-    car.rotation.y = dir > 0 ? 0 : Math.PI;
-    const laneZ = dir > 0 ? roadZ + 2.6 : roadZ - 2.6;
-    const startX = -95 + i * 24;
-    car.position.set(startX, 0, laneZ);
-    scene.add(car);
-    traffic.push({ group: car, dir, speed: isTruck ? 10.5 : 14 + rnd() * 5 });
-  }
-
-  // --- Feine Staubpartikel in den Lichtkegeln ---
-  const moteCount = 650;
-  const motePos = new Float32Array(moteCount * 3);
-  for (let i = 0; i < moteCount; i++) {
-    motePos[i * 3] = (rnd() - 0.5) * 66 + 10;
-    motePos[i * 3 + 1] = 0.6 + rnd() * 6.5;
-    motePos[i * 3 + 2] = (rnd() - 0.5) * 44;
-  }
-  const moteGeo = new THREE.BufferGeometry();
-  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-  const dust = new THREE.Points(
-    moteGeo,
-    new THREE.PointsMaterial({ color: 0xffdfad, size: 0.09, transparent: true, opacity: 0.42, depthWrite: false })
-  );
-  scene.add(dust);
-
-  function isBuildableCell(gx, gz, bigHallUnlocked) {
-    const inStart = gx >= -10 && gx <= 10 && gz >= -6 && gz <= 14;
-    const inBig = bigHallUnlocked && gx >= 14 && gx <= 38 && gz >= -6 && gz <= 16;
-    if (!inStart && !inBig) return false;
-
-    if (Math.hypot(gx - boreholePos.x, gz - boreholePos.z) < 2.55) return false;
-    if (Math.hypot(gx - drillTerminalPos.x, gz - drillTerminalPos.z) < 1.35) return false;
-    if (Math.hypot(gx - shippingPos.x, gz - shippingPos.z) < 1.9) return false;
-    if (Math.hypot(gx - workbenchPos.x, gz - workbenchPos.z) < 2.0) return false;
-    if (Math.abs(gx) <= 2 && gz <= -6) return false;
-    if (Math.hypot(gx - dronePadPos.x, gz - dronePadPos.z) < 2.2) return false;
-    return true;
-  }
-
-  let doorProgress = 0;
-  function update(dt, elapsed, bigHallUnlocked = false, drillAnim = 0) {
-    for (const t of traffic) {
-      t.group.position.x += t.dir * t.speed * dt;
-      if (t.dir > 0 && t.group.position.x > 106) t.group.position.x = -106;
-      if (t.dir < 0 && t.group.position.x < -106) t.group.position.x = 106;
-    }
-
-    const targetDoor = bigHallUnlocked ? 1 : 0;
-    doorProgress += (targetDoor - doorProgress) * Math.min(1, dt * 3.5);
-    hallDoorMesh.position.y = 2.3 + doorProgress * 4.7;
-    if (bigHallUnlocked) {
-      hallDoorCollider.minX = 9999;
-      hallDoorCollider.maxX = 9999;
-    }
-
-    const spinSpeed = drillAnim > 0.05 ? 11.5 : 0.6;
-    mainAuger.rotation.y += dt * spinSpeed;
-    mainAuger.position.y = 2.6 - drillAnim * 1.45 + Math.sin(elapsed * 22) * (drillAnim * 0.04);
-
-    holoDrone.rotation.y = elapsed * 0.9;
-    holoDrone.position.y = 1.55 + Math.sin(elapsed * 2.2) * 0.08;
-    for (const r of holoDrone.userData.rotors || []) {
-      r.rotation.y += dt * 14;
-    }
-
-    padRing.material.opacity = 0.55 + Math.sin(elapsed * 2.6) * 0.3;
-    dust.position.y = Math.sin(elapsed * 0.25) * 0.25;
-  }
-
-  return {
-    scene,
-    spawn: { x: 0, z: -4.2, yaw: Math.PI },
-    playerBounds: { minX: -40.5, maxX: 40.5, minZ: -29.5, maxZ: 28.5 },
-    colliders,
-    hallDoorCollider,
-    boreholePos,
-    boreholeRadius,
-    drillTerminalPos,
-    shippingPos,
-    workbenchPos,
-    shopPos,
-    shopCounterPos,
-    dronePadPos,
-    isBuildableCell,
-    updateDrillDisplay,
-    update,
-  };
-}

@@ -384,6 +384,25 @@ function buildItemModel(id, textures) {
       }
       add(g, torus(0.2, 0.016), main, 0, 0, 0, Math.PI / 2);
       break;
+    case 'pearl':
+      add(g, new THREE.SphereGeometry(0.2, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat('#fbcfe8', 0.2, 0.35), 0, 0.06, 0);
+      add(g, sphere(0.085), mat('#fdf4ff', 0.6, 0.08), 0, 0.05, 0);
+      break;
+    case 'anchor_old':
+      add(g, cyl(0.028, 0.028, 0.36, 10), main, 0, 0.03, 0);
+      add(g, box(0.2, 0.04, 0.04), main, 0, 0.13, 0);
+      add(g, torus(0.055, 0.018), main, 0, 0.26, 0);
+      add(g, new THREE.TorusGeometry(0.16, 0.032, 8, 20, Math.PI), main, 0, 0.0, 0, 0, 0, Math.PI);
+      break;
+    case 'treasure_chest': {
+      const wood = mat('#7c3f12', 0.15, 0.7);
+      const gold = mat('#fbbf24', 0.95, 0.22);
+      add(g, box(0.38, 0.18, 0.26), wood, 0, 0, 0);
+      add(g, new THREE.CylinderGeometry(0.13, 0.13, 0.38, 16, 1, false, 0, Math.PI), wood, 0, 0.09, 0, 0, 0, Math.PI / 2);
+      for (const x of [-0.14, 0.14]) add(g, box(0.045, 0.2, 0.275), gold, x, 0.005, 0);
+      add(g, box(0.07, 0.07, 0.02), gold, 0, 0.07, 0.14);
+      break;
+    }
     case 'eisen':
       ore(g, mat('#a7adb8', 0.95, 0.35), '#5a3a2c', 1);
       add(g, torus(0.055, 0.018, 6), mat('#8b5a3c', 0.8, 0.6), 0.14, -0.06, 0.09, 1.2);

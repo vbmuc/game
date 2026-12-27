@@ -102,7 +102,7 @@ function grassGeometry(rnd) {
   return geometryFrom(pos, col);
 }
 
-export function decorateBeach(scene, { rnd, getHeight, colliders }) {
+export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
   const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.95 });
   const nutMat = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.8 });
@@ -110,7 +110,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders }) {
 
   // Freie Flächen: Startpunkt, Kiosk und Steg
   const isFree = (x, z) =>
-    Math.hypot(x, z - 9) > 6 && Math.hypot(x - 10, z - 8) > 6 && !(Math.abs(x + 8) < 4 && z < 7);
+    !isBuilt(x, z) && Math.hypot(x, z - 9) > 6 && Math.hypot(x - 10, z - 8) > 6 && !(Math.abs(x + 8) < 4 && z < 7);
 
   // --- Palmen ---
   const variants = [0, 1, 2].map((i) => {
@@ -125,7 +125,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders }) {
     if (isFree(x, z) && spots.every(([sx, sz]) => Math.hypot(sx - x, sz - z) > 6)) spots.push([x, z]);
   }
   const crowns = [];
-  spots.forEach(([x, z], i) => {
+  spots.filter(([x, z]) => !isBuilt(x, z)).forEach(([x, z], i) => {
     const v = variants[i % variants.length];
     const palm = new THREE.Group();
     palm.position.set(x, getHeight(x, z) - 0.1, z);
@@ -160,7 +160,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders }) {
       const z = minZ + rnd() * (maxZ - minZ);
       dummy.position.set(x, getHeight(x, z) + lift, z);
       dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
-      dummy.scale.setScalar(scale * (0.65 + rnd() * 0.8));
+      dummy.scale.setScalar(isBuilt(x, z) ? 0 : scale * (0.65 + rnd() * 0.8));
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
     }
@@ -248,7 +248,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders }) {
   function place(inst, i, x, y, z, turn, scale) {
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, turn, 0);
-    dummy.scale.setScalar(scale);
+    dummy.scale.setScalar(isBuilt(x, z) ? 0 : scale);
     dummy.updateMatrix();
     inst.setMatrixAt(i, dummy.matrix);
   }

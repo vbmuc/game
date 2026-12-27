@@ -3,8 +3,8 @@
 // ============================================================
 
 export const WORLD_CONFIG = {
-  factoryBuyCost: 900,
-  bigHallCost: 1800,
+  factoryBuyCost: 2500,
+  bigHallCost: 4000,
   detectorCost: 40,
   proDetectorCost: 140,
   deepDrillCost: 260,
@@ -76,6 +76,22 @@ export const ITEMS = {
     roughness: 0.14,
     stackable: true,
     desc: 'Seltenes Bauteil eines alten Rettungsboots. Jackpot am Strand!',
+  },
+
+  pearl: {
+    id: 'pearl', name: 'Perlmuschel', shortName: 'Perle', category: 'relic', value: 80,
+    color: '#f5d0fe', metalness: 0.3, roughness: 0.15, stackable: true,
+    desc: 'Eine Muschel mit schimmernder Perle. Liegt etwas tiefer im Sand.',
+  },
+  anchor_old: {
+    id: 'anchor_old', name: 'Alter Schiffsanker', shortName: 'Anker', category: 'relic', value: 170,
+    color: '#64748b', metalness: 0.75, roughness: 0.55, stackable: true,
+    desc: 'Schwer und festgesaugt im nassen Sand. Dafür brauchst du gutes Werkzeug.',
+  },
+  treasure_chest: {
+    id: 'treasure_chest', name: 'Piraten-Schatzkiste', shortName: 'Schatz', category: 'relic', value: 420,
+    color: '#b45309', metalness: 0.4, roughness: 0.5, stackable: true,
+    desc: 'Der ganz große Fund. Nur die Titan-Schaufel bekommt sie aus dem Loch.',
   },
 
   // --- Standard-Schrott & Metalle (Fabrik / Bohrloch) ---
@@ -307,16 +323,84 @@ export const ITEMS = {
   },
 };
 
-// Wahrscheinlichkeits-Pool für Metalldetektor-Funde am Strand
+// Wahrscheinlichkeits-Pool für Funde am Strand
+// tier = welche Schaufel-Stufe man braucht, um den Fund mitzunehmen
 export const BEACH_FINDS = [
-  { id: 'old_coin', weight: 30, proWeight: 4 },
-  { id: 'eisen', weight: 22, proWeight: 0 },
-  { id: 'kupfer', weight: 20, proWeight: 6 },
-  { id: 'brass_compass', weight: 14, proWeight: 22 },
-  { id: 'platine', weight: 8, proWeight: 10 },
-  { id: 'silver_watch', weight: 5, proWeight: 30 },
-  { id: 'gold_turbo', weight: 1, proWeight: 28 },
+  { id: 'old_coin', tier: 1, weight: 30, proWeight: 6 },
+  { id: 'eisen', tier: 1, weight: 22, proWeight: 2 },
+  { id: 'kupfer', tier: 1, weight: 20, proWeight: 8 },
+  { id: 'brass_compass', tier: 2, weight: 12, proWeight: 20 },
+  { id: 'pearl', tier: 2, weight: 9, proWeight: 14 },
+  { id: 'platine', tier: 2, weight: 6, proWeight: 8 },
+  { id: 'silver_watch', tier: 3, weight: 6, proWeight: 20 },
+  { id: 'anchor_old', tier: 3, weight: 4, proWeight: 10 },
+  { id: 'gold_turbo', tier: 4, weight: 2, proWeight: 9 },
+  { id: 'treasure_chest', tier: 4, weight: 1, proWeight: 4 },
 ];
+
+// Welche Items zählen für das Tragelimit?
+export const CARRY_CATEGORIES = ['relic', 'scrap', 'part'];
+
+// Upgrades: Stufe 0 ist die Startausrüstung
+export const UPGRADES = {
+  shovel: {
+    title: 'Schaufel',
+    levels: [
+      { name: 'Rostige Schaufel', price: 0, value: 3.6, info: 'Gräbt langsam, hebt nur kleine Funde' },
+      { name: 'Stahlspaten', price: 90, value: 2.6, info: 'Schneller · hebt Kompass, Perle, Platine' },
+      { name: 'Profi-Spaten', price: 450, value: 1.8, info: 'Noch schneller · hebt Uhrwerk und Anker' },
+      { name: 'Titan-Schaufel', price: 1500, value: 1.0, info: 'Blitzschnell · hebt Turbine und Schatzkiste' },
+    ],
+  },
+  bag: {
+    title: 'Tasche',
+    levels: [
+      { name: 'Hosentaschen', price: 0, value: 5, info: '5 Funde tragen' },
+      { name: 'Stoffbeutel', price: 45, value: 10, info: '10 Funde tragen' },
+      { name: 'Trekking-Rucksack', price: 180, value: 20, info: '20 Funde tragen' },
+      { name: 'Sammelkarre', price: 600, value: 40, info: '40 Funde tragen' },
+      { name: 'Profi-Karre', price: 1600, value: 80, info: '80 Funde tragen' },
+    ],
+  },
+  shoes: {
+    title: 'Schuhe',
+    levels: [
+      { name: 'Flip-Flops', price: 0, value: 1, info: 'Normales Tempo' },
+      { name: 'Sneaker', price: 120, value: 1.15, info: '15 % schneller' },
+      { name: 'Laufschuhe', price: 420, value: 1.3, info: '30 % schneller' },
+      { name: 'Sprinter', price: 1200, value: 1.48, info: '48 % schneller' },
+    ],
+  },
+  loupe: {
+    title: 'Putz-Set',
+    levels: [
+      { name: 'Ärmel', price: 0, value: 1, info: 'Normaler Verkaufspreis' },
+      { name: 'Bürste', price: 150, value: 1.15, info: '+15 % beim Verkaufen' },
+      { name: 'Polierset', price: 650, value: 1.3, info: '+30 % beim Verkaufen' },
+      { name: 'Ultraschallbad', price: 2000, value: 1.5, info: '+50 % beim Verkaufen' },
+    ],
+  },
+  chest: {
+    title: 'Helfer-Kiste',
+    levels: [
+      { name: 'Eimer', price: 0, value: 20, info: 'Fasst 20 Funde deiner Helfer' },
+      { name: 'Holzkiste', price: 200, value: 60, info: 'Fasst 60 Funde' },
+      { name: 'Container', price: 800, value: 200, info: 'Fasst 200 Funde' },
+    ],
+  },
+};
+
+// Helfer
+export const HELPER_NAMES = ['Mara', 'Jonas', 'Aylin', 'Ben', 'Sofia', 'Luca', 'Emil', 'Nia', 'Kaya', 'Tom', 'Lina', 'Marco', 'Fatma', 'Paul'];
+
+export const HELPER_ZONES = {
+  near: { name: 'Am Kiosk', info: 'Kurze Wege, kleine Funde', minX: -6, maxX: 22, minZ: 13, maxZ: 23, luck: 0 },
+  west: { name: 'Weststrand', info: 'Mehr Perlen und Kompasse', minX: -52, maxX: -20, minZ: 3, maxZ: 22, luck: 0.5 },
+  wreck: { name: 'Wrack-Bucht', info: 'Wertvollste Funde, langer Weg', minX: 26, maxX: 56, minZ: 3, maxZ: 17, luck: 1 },
+};
+
+export const HELPER_LIMIT_BEACH = 2;
+export const HELPER_LIMIT_WAREHOUSE = 8;
 
 // Endliche Erdschichten im Fabrik-Bohrloch (kein unendlicher Haufen mehr!)
 export const BOREHOLE_LAYERS = [
@@ -423,11 +507,11 @@ export const SHOP_CATALOG = {
       id: 'buy_factory_license',
       needs: 'buy_factory',
       itemId: null,
-      name: 'Eigene Fabrikhalle kaufen',
+      name: 'Warehouse an der Strandstraße',
       price: WORLD_CONFIG.factoryBuyCost,
       type: 'unlock_factory',
       once: true,
-      desc: 'Schaltet den Umzug in deine erste Werkstatt mit Bohrloch, Greifarmen, Förderbändern & Drohnen frei!',
+      desc: 'Das Warehouse direkt hinter dem Strand: Bohrschacht, Maschinen, Drohnen und ein großes Büro.',
     },
   ],
   factory: [
@@ -513,7 +597,7 @@ export const SHOP_CATALOG = {
       price: WORLD_CONFIG.bigHallCost,
       type: 'unlock_big_hall',
       once: true,
-      desc: 'Öffnet das große Rolltor zur Haupthalle mit viel Platz für Förderstraßen & Drohnen-Landeplatz.',
+      desc: 'Öffnet das Rolltor zur Großen Halle mit viel Platz für Förderstraßen & Drohnen-Landeplatz.',
     },
   ],
 };
@@ -534,19 +618,23 @@ export const STORY_STEPS = [
   { id: 'sell_starter', title: 'Kapitel 1 · Der erste Fund', text: 'Bring das Relikt zum Strand-Kiosk und verkaufe es.', target: 'kiosk', done: (s) => s.flags.soldStarter },
   { id: 'buy_detector', title: 'Kapitel 1 · Die Idee', text: 'Kaufe im Kiosk den Metalldetektor (40 €).', target: 'kiosk', done: (s) => s.flags.hasDetector },
   { id: 'beach_dig', title: 'Kapitel 2 · Schatzsuche', text: 'Detektor in die Hand nehmen, Piepsen folgen und mit [E] ausgraben.', progress: (s) => [s.stats.beachFinds, 3], done: (s) => s.stats.beachFinds >= 3 },
-  { id: 'buy_pro', title: 'Kapitel 2 · Besseres Werkzeug', text: 'Verkaufe Funde und kaufe den Profi-Detektor (140 €).', target: 'kiosk', done: (s) => s.flags.hasProDetector },
-  { id: 'buy_factory', title: 'Kapitel 2 · Großer Traum', text: 'Spare 900 € und kaufe im Kiosk deine Fabrikhalle.', target: 'kiosk', progress: (s) => [s.money, 900], done: (s) => s.flags.factoryUnlocked },
-  { id: 'drill', title: 'Kapitel 3 · Die Fabrik', text: 'Starte den Bohrer am Terminal neben dem Loch mit [E].', target: 'terminal', done: (s) => s.flags.hasDrilledOnce },
-  { id: 'hand_loot', title: 'Kapitel 3 · Handarbeit', text: 'Zieh Schrott aus dem Loch und verkaufe 5 Teile an der Versandkiste.', target: 'crate', progress: (s) => [s.stats.handSold, 5], done: (s) => s.stats.handSold >= 5 },
-  { id: 'extractor', title: 'Kapitel 4 · Greifarm', text: 'Kaufe im Shop draußen einen Greifarm (120 €) und stell ihn ans Loch. Vorderseite weg vom Loch, [R] dreht.', target: 'shop', done: (s) => s.flags.placedExtractor },
-  { id: 'conveyor', title: 'Kapitel 4 · Förderband', text: 'Stell ein Förderband direkt vor den Greifarm.', target: 'shop', done: (s) => s.flags.placedConveyor },
-  { id: 'shipper', title: 'Kapitel 4 · Automatisch verkaufen', text: 'Stell eine Versandstation ans Ende deines Bandes.', target: 'shop', done: (s) => s.flags.placedShipper },
-  { id: 'auto_ship', title: 'Kapitel 4 · Es läuft!', text: 'Lass 10 Teile automatisch verkaufen. Bohre nach, wenn das Loch leer ist.', target: 'terminal', progress: (s) => [s.stats.autoShipped, 10], done: (s) => s.stats.autoShipped >= 10 },
-  { id: 'deep_drill', title: 'Kapitel 5 · Tiefer', text: 'Kaufe den Tiefen-Bohrkopf (260 €).', target: 'shop', done: (s) => s.borehole.drillTier >= 2 },
-  { id: 'big_hall', title: 'Kapitel 5 · Expansion', text: 'Öffne die Große Halle (1.800 €). Dort gibt es 50 % mehr beim automatischen Verkauf.', target: 'shop', progress: (s) => [s.money, 1800], done: (s) => s.flags.bigHallUnlocked },
-  { id: 'drone', title: 'Kapitel 6 · Eigene Drohne', text: 'Sammle Rahmen, Platine, 2 Motoren und Akku und baue die Drohne an der Werkbank.', target: 'bench', done: (s) => s.flags.builtDrone },
-  { id: 'delivery', title: 'Kapitel 6 · Erste Lieferung', text: 'Öffne mit [M] die Aufträge, sammle die Teile und lass die Drohne liefern.', done: (s) => s.flags.droneDelivered },
-  { id: 'done', title: 'Geschafft!', text: 'Deine Schrott-Fabrik läuft. Baue sie weiter aus!', done: () => false },
+  { id: 'buy_bag', title: 'Kapitel 2 · Volle Taschen', text: 'Verkaufe deine Funde und kaufe im Kiosk den Stoffbeutel.', target: 'kiosk', done: (s) => s.upgrades.bag >= 1 },
+  { id: 'buy_shovel', title: 'Kapitel 2 · Zu schwer!', text: 'Manche Funde bekommst du noch nicht hoch. Kaufe den Stahlspaten.', target: 'kiosk', done: (s) => s.upgrades.shovel >= 1 },
+  { id: 'hire', title: 'Kapitel 3 · Verstärkung', text: 'Stelle im Strand-Büro deinen ersten Helfer ein.', target: 'office', done: (s) => s.flags.hiredOnce },
+  { id: 'chest', title: 'Kapitel 3 · Zahltag', text: 'Leere die Helfer-Kiste neben dem Strand-Büro.', target: 'chest', done: (s) => s.flags.emptiedChest },
+  { id: 'buy_pro', title: 'Kapitel 3 · Besseres Werkzeug', text: 'Kaufe den Profi-Detektor (140 €).', target: 'kiosk', done: (s) => s.flags.hasProDetector },
+  { id: 'buy_factory', title: 'Kapitel 4 · Großer Traum', text: 'Spare 2.500 € und kaufe das Warehouse an der Strandstraße.', target: 'gate', progress: (s) => [s.money, 2500], done: (s) => s.flags.factoryUnlocked },
+  { id: 'drill', title: 'Kapitel 4 · Das Warehouse', text: 'Starte den Bohrer am Terminal neben dem Schacht mit [E].', target: 'terminal', done: (s) => s.flags.hasDrilledOnce },
+  { id: 'hand_loot', title: 'Kapitel 4 · Handarbeit', text: 'Zieh Schrott aus dem Schacht und verkaufe 5 Teile an der Versandkiste.', target: 'crate', progress: (s) => [s.stats.handSold, 5], done: (s) => s.stats.handSold >= 5 },
+  { id: 'extractor', title: 'Kapitel 5 · Greifarm', text: 'Kaufe an der Technik-Theke einen Greifarm und stell ihn an den Schacht. Vorderseite weg vom Loch, [R] dreht.', target: 'shop', done: (s) => s.flags.placedExtractor },
+  { id: 'conveyor', title: 'Kapitel 5 · Förderband', text: 'Stell ein Förderband direkt vor den Greifarm.', target: 'shop', done: (s) => s.flags.placedConveyor },
+  { id: 'shipper', title: 'Kapitel 5 · Automatisch verkaufen', text: 'Stell eine Versandstation ans Ende deines Bandes.', target: 'shop', done: (s) => s.flags.placedShipper },
+  { id: 'auto_ship', title: 'Kapitel 5 · Es läuft!', text: 'Lass 10 Teile automatisch verkaufen. Bohre nach, wenn der Schacht leer ist.', target: 'terminal', progress: (s) => [s.stats.autoShipped, 10], done: (s) => s.stats.autoShipped >= 10 },
+  { id: 'deep_drill', title: 'Kapitel 6 · Tiefer', text: 'Kaufe den Tiefen-Bohrkopf (260 €).', target: 'shop', done: (s) => s.borehole.drillTier >= 2 },
+  { id: 'big_hall', title: 'Kapitel 6 · Expansion', text: 'Öffne die Große Halle (4.000 €). Dort gibt es 50 % mehr beim automatischen Verkauf.', target: 'shop', progress: (s) => [s.money, 4000], done: (s) => s.flags.bigHallUnlocked },
+  { id: 'drone', title: 'Kapitel 7 · Eigene Drohne', text: 'Sammle Rahmen, Platine, 2 Motoren und Akku und baue die Drohne an der Werkbank.', target: 'bench', done: (s) => s.flags.builtDrone },
+  { id: 'delivery', title: 'Kapitel 7 · Erste Lieferung', text: 'Öffne mit [M] die Aufträge, sammle die Teile und lass die Drohne liefern.', done: (s) => s.flags.droneDelivered },
+  { id: 'done', title: 'Geschafft!', text: 'Dein Strand-Imperium läuft. Baue es weiter aus!', done: () => false },
 ];
 
 
@@ -564,7 +652,11 @@ export function pickWeighted(list, weightKey = 'weight') {
 // Start-Spielzustand erzeugen
 export function createInitialState() {
   return {
-    phase: 'beach', // 'beach' | 'factory'
+    upgrades: { shovel: 0, bag: 0, shoes: 0, loupe: 0, chest: 0 },
+    helpers: [],
+    applicants: [],
+    chest: [], // Funde der Helfer (Item-IDs)
+    stuck: [], // ausgegraben, aber noch zu schwer: { x, z, id }
     money: 0,
     stamina: 100,
     hotbar: new Array(WORLD_CONFIG.hotbarSize).fill(null),
@@ -583,6 +675,8 @@ export function createInitialState() {
       builtDrone: false,
       placedShipper: false,
       droneDelivered: false,
+      hiredOnce: false,
+      emptiedChest: false,
     },
     stats: {
       beachFinds: 0,

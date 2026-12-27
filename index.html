@@ -39,6 +39,8 @@
     <div id="money-box">
       <span>Kontostand</span>
       <div id="money-val" class="stat-money">0 €</div>
+      <div id="bag-val">Tasche 0 / 5</div>
+      <div id="chest-val"></div>
       <small>[M] Karte &amp; Steuerung</small>
     </div>
 
@@ -82,9 +84,9 @@
     <div id="start-screen" class="modal-panel">
       <h1>ScrapSort: Beach to Factory</h1>
       <p>
-        Du startest am sonnigen Strand, entdeckst ein glitzerndes Relikt im Sand, kaufst deinen
-        ersten Metalldetektor und arbeitest dich bis zur eigenen automatisierten Schrott-Fabrik
-        mit tiefem Bohrloch, Förderbändern und 3D-Lieferdrohnen hoch!
+        Du startest am sonnigen Strand mit leeren Taschen und einer rostigen Schaufel. Grabe Schätze
+        aus, verbessere deine Ausrüstung, stelle Helfer ein und kaufe dir das Warehouse an der
+        Strandstraße mit tiefem Bohrschacht, Förderbändern und Lieferdrohnen!
       </p>
       <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
         <button id="btn-start-play" class="btn-primary">Abenteuer am Strand starten</button>
@@ -118,7 +120,6 @@
         <button id="tab-map" class="tab-btn active">Live-Karte</button>
         <button id="tab-quests" class="tab-btn">Ziele &amp; Aufträge</button>
         <button id="tab-controls" class="tab-btn">Steuerung &amp; Einstellungen</button>
-        <button id="btn-travel-phase" class="btn-primary" style="margin-left:auto; display:none;">Reisen</button>
       </div>
       <div id="panel-map">
         <canvas id="map-canvas" width="760" height="400"></canvas>
@@ -159,6 +160,24 @@
       </div>
       <div id="shop-sell-bar"></div>
       <div id="shop-grid" class="shop-grid"></div>
+    </div>
+  </div>
+
+  <!-- Büro-Modal (Team verwalten) -->
+  <div id="office-modal" class="modal-backdrop">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="office-title">Büro</h2>
+        <button id="office-close" class="close-btn">Schließen [Esc]</button>
+      </div>
+      <p id="office-status"></p>
+      <h4 class="shop-heading">Dein Team</h4>
+      <div id="office-team" class="shop-grid"></div>
+      <div class="office-row">
+        <h4 class="shop-heading">Bewerber</h4>
+        <button id="office-refresh" class="close-btn">Neue Bewerber (15 €)</button>
+      </div>
+      <div id="office-applicants" class="shop-grid"></div>
     </div>
   </div>
 

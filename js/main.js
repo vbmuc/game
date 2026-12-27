@@ -31,10 +31,14 @@ import {
 
 import { audio } from './audio.js';
 import { setupDevMode } from './dev.js';
-import { buildBeachWorld, buildFactoryWorld } from './world.js';
+import { createHelperCrew } from './people.js';
+import { WH } from './warehouse.js';
+import { UPGRADES, CARRY_CATEGORIES, BEACH_FINDS as FIND_LIST, HELPER_NAMES, HELPER_ZONES, HELPER_LIMIT_BEACH, HELPER_LIMIT_WAREHOUSE } from './data.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildBeachWorld } from './world.js';
 import { createShovel, createParticles, createClouds, createMarker, easeOutBack } from './effects.js';
 
-const SAVE_KEY = 'scrapsort_beach_to_factory_v1';
+const SAVE_KEY = 'scrapsort_beach_v2';
 
 // ------------------------------------------------------------
 // DOM-Referenzen
@@ -74,7 +78,6 @@ const el = {
   panelQuests: document.getElementById('panel-quests'),
   mapCanvas: document.getElementById('map-canvas'),
   questsList: document.getElementById('quests-list'),
-  btnTravelPhase: document.getElementById('btn-travel-phase'),
   menuClose: document.getElementById('menu-close'),
 
   shopModal: document.getElementById('shop-modal'),
@@ -110,9 +113,11 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 
 const textures = createPBRTextures();
+let envTexture = null;
 // Spiegelungen, damit Metalle glänzen
 const pmrem = new THREE.PMREMGenerator(renderer);
-setItemEnvMap(pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture);
+envTexture = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+setItemEnvMap(envTexture);
 pmrem.dispose();
 
 // Inventar-Bilder einmalig aus den 3D-Modellen rendern
@@ -153,8 +158,23 @@ function itemIcon(id) {
   return iconImages[id] ? `<img class="item-img" src="${iconImages[id]}" alt="">` : getItemIcon(id);
 }
 const beachWorld = buildBeachWorld(textures);
-const factoryWorld = buildFactoryWorld(textures, renderer);
-factoryWorld.scene.position.set(0, 0, 0);
+const world = beachWorld.scene;
+const factoryWorld = beachWorld.warehouse;
+const office = beachWorld.office;
+const FY = factoryWorld.floorY;
+
+// Spiegelungen nur auf Metall, damit der Sand nicht ausbleicht
+function shine(object) {
+  object.traverse((o) => {
+    const m = o.material;
+    if (m && m.isMeshStandardMaterial && m.metalness > 0.4 && !m.envMap) {
+      m.envMap = envTexture;
+      m.envMapIntensity = 0.9;
+      m.needsUpdate = true;
+    }
+  });
+}
+shine(world);
 
 let activeWorld = beachWorld;
 let bloomEnabled = true;
@@ -173,6 +193,7 @@ try {
   );
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
 } catch (err) {
   composer = null;
   bloomEnabled = false;
@@ -241,7 +262,7 @@ const spawning = [];
 let autoSaveTimer = 0;
 
 const raycaster = new THREE.Raycaster();
-const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -FY);
 const rayHit = new THREE.Vector3();
 
 // ------------------------------------------------------------
@@ -271,9 +292,43 @@ function countItem(itemId) {
   return total;
 }
 
+const upgradeValue = (key) => UPGRADES[key].levels[state.upgrades[key]].value;
+const isCarried = (def) => CARRY_CATEGORIES.includes(def.category);
+const tierOf = (id) => FIND_LIST.find((f) => f.id === id)?.tier || 1;
+const sellPrice = (def) => Math.round(def.value * upgradeValue('loupe'));
+
+function carriedCount() {
+  let n = 0;
+  for (const s of [...state.hotbar, ...state.bag]) if (s && ITEMS[s.id] && isCarried(ITEMS[s.id])) n += s.count;
+  return n;
+}
+
+const bagFull = () => carriedCount() >= upgradeValue('bag');
+
+function warnBagFull() {
+  showToast(`Tasche voll (${carriedCount()}/${upgradeValue('bag')})! Verkaufe etwas oder kauf eine größere Tasche.`, 'bad');
+  audio.playError();
+}
+
+function updateCarryHud() {
+  const cap = upgradeValue('bag');
+  const n = carriedCount();
+  const bag = document.getElementById('bag-val');
+  bag.textContent = `Tasche ${n} / ${cap}`;
+  bag.classList.toggle('full', n >= cap);
+  const chest = document.getElementById('chest-val');
+  chest.style.display = state.helpers.length || state.chest.length ? 'block' : 'none';
+  chest.textContent = `Helfer-Kiste ${state.chest.length} / ${upgradeValue('chest')}`;
+  office.setFill(state.chest.length / upgradeValue('chest'));
+}
+
 function addItem(itemId, count = 1) {
   const def = ITEMS[itemId];
   if (!def) return false;
+  if (isCarried(def) && carriedCount() + count > upgradeValue('bag')) {
+    warnBagFull();
+    return false;
+  }
   let left = count;
 
   if (def.stackable) {
@@ -310,6 +365,7 @@ function addItem(itemId, count = 1) {
 
   refreshHotbarUI();
   updateHandViewModel();
+  updateCarryHud();
   if (activeModal === 'inv') renderInventoryModal();
   if (activeModal === 'bench') renderWorkbenchModal();
   return true;
@@ -331,6 +387,7 @@ function removeItem(itemId, count = 1) {
   }
   refreshHotbarUI();
   updateHandViewModel();
+  updateCarryHud();
   if (activeModal === 'inv') renderInventoryModal();
   if (activeModal === 'bench') renderWorkbenchModal();
   return true;
@@ -369,7 +426,7 @@ function getSellableSummary() {
   let total = 0;
   let pieces = 0;
   for (const { n, def } of getSellList()) {
-    total += def.value * n;
+    total += sellPrice(def) * n;
     pieces += n;
   }
   return { total, pieces };
@@ -379,7 +436,7 @@ function sellAllRelicsAndScrap() {
   let earned = 0;
   let sold = 0;
   for (const { arr, i, n, def } of getSellList()) {
-    earned += def.value * n;
+    earned += sellPrice(def) * n;
     sold += n;
     if (def.id === 'shiny_relic') state.flags.soldStarter = true;
     arr[i].count -= n;
@@ -395,6 +452,7 @@ function sellAllRelicsAndScrap() {
     showToast(`${sold} Teile verkauft: +${earned} €`, 'ok');
     refreshHotbarUI();
     updateHandViewModel();
+    updateCarryHud();
     saveGame();
   } else {
     showToast('Keine verkaufbaren Teile im Inventar.', 'bad');
@@ -527,51 +585,31 @@ function updateHandViewModel() {
 }
 
 // ------------------------------------------------------------
-// Phasen-Wechsel (Strand <-> Fabrik)
+// Aktueller Ort (alles liegt in einer Welt)
 // ------------------------------------------------------------
 
-function switchPhase(phase, resetPos = true) {
-  const prevScene = activeWorld.scene;
-  prevScene.remove(camera);
-
-  state.phase = phase === 'factory' ? 'factory' : 'beach';
-  activeWorld = state.phase === 'factory' ? factoryWorld : beachWorld;
-  activeWorld.scene.add(camera);
-
-  if (renderPass) renderPass.scene = activeWorld.scene;
+function updatePlace(force = false) {
+  const inside = state.flags.factoryUnlocked && factoryWorld.contains(player.pos.x, player.pos.z);
+  const phase = inside ? 'factory' : 'beach';
+  if (!force && phase === state.phase) return;
+  state.phase = phase;
   if (bloomPass) {
-    bloomPass.strength = state.phase === 'factory' ? 0.44 : 0.16;
-    bloomPass.threshold = state.phase === 'factory' ? 1.02 : 1.15;
+    bloomPass.strength = inside ? 0.28 : 0.14;
+    bloomPass.threshold = inside ? 1.05 : 1.2;
   }
-
-  if (resetPos) {
-    const sp = activeWorld.spawn;
-    const groundY = state.phase === 'beach' ? beachWorld.getHeight(sp.x, sp.z) : 0;
-    player.pos.set(sp.x, groundY + player.eyeHeight, sp.z);
-    player.yaw = sp.yaw;
-    player.pitch = -0.06;
-    player.velY = 0;
-  }
-
-  el.phaseVal.textContent =
-    state.phase === 'beach'
-      ? 'Strand · Schatzsuche'
-      : state.flags.bigHallUnlocked
-        ? 'Fabrik · Große Halle'
-        : 'Fabrik · Werkstatt';
-
-  audio.setPhaseAmbient(state.phase);
-  factoryWorld.updateDrillDisplay(state.borehole);
-  updateStoryProgress(true);
+  el.phaseVal.textContent = !inside
+    ? 'Strand · Schatzsuche'
+    : state.flags.bigHallUnlocked
+      ? 'Warehouse · Große Halle'
+      : 'Warehouse';
+  audio.setPhaseAmbient(phase);
 }
 
-function travelTo(phase) {
-  if (digging) stopDig();
-  const fade = document.getElementById('fade');
-  fade.classList.remove('run');
-  void fade.offsetWidth;
-  fade.classList.add('run');
-  switchPhase(phase, true);
+function teleport(x, z, yaw) {
+  player.pos.set(x, beachWorld.getHeight(x, z) + player.eyeHeight, z);
+  player.yaw = yaw;
+  player.pitch = -0.08;
+  player.velY = 0;
 }
 
 // ------------------------------------------------------------
@@ -634,17 +672,15 @@ function spawnPopEffect(itemId, x, y, z, sceneRef) {
 function startDig(spotIndex, isPro) {
   const spot = buriedSpots[spotIndex];
   if (!spot || digging || digCooldown > 0) return;
-  if (!hasRoomFor('eisen')) {
-    showToast('Inventar voll! Verkaufe zuerst etwas.', 'bad');
-    audio.playError();
-    return;
-  }
   const pit = createSandPitVisual(spot.x, spot.z);
   pit.scale.setScalar(0.15);
   const shovel = createShovel();
+  const bladeColor = [0x8b6a52, 0xc4ccd8, 0x60a5fa, 0xfbbf24][state.upgrades.shovel];
+  const blade = new THREE.MeshStandardMaterial({ color: bladeColor, roughness: 0.3, metalness: 0.8, envMap: envTexture });
+  shovel.children.slice(2).forEach((m) => (m.material = blade));
   handAnchor.add(shovel);
   if (handModel) handModel.visible = false;
-  digging = { spot, isPro, pit, shovel, t: 0, strike: -1, duration: isPro ? 2.4 : 3.4 };
+  digging = { spot, isPro, pit, shovel, t: 0, strike: -1, duration: upgradeValue('shovel') };
   document.getElementById('dig-progress').classList.add('visible');
 }
 
@@ -661,7 +697,8 @@ function updateDig(dt) {
   const d = digging;
   d.t += dt;
   const k = Math.min(1, d.t / d.duration);
-  const cycle = (d.t / 0.7) % 1;
+  const beat = Math.min(0.7, d.duration / 2.5);
+  const cycle = (d.t / beat) % 1;
 
   // Einstechen (schnell), dann Sand nach hinten werfen
   const stab = cycle < 0.4 ? cycle / 0.4 : 1 - (cycle - 0.4) / 0.6;
@@ -669,7 +706,7 @@ function updateDig(dt) {
   d.shovel.rotation.set(-0.25 - stab * 0.75, 0.25, cycle > 0.45 ? (cycle - 0.45) * 1.6 : 0);
 
   const y = beachWorld.getHeight(d.spot.x, d.spot.z);
-  const strike = Math.floor(d.t / 0.7 - 0.4);
+  const strike = Math.floor(d.t / beat - 0.4);
   if (strike > d.strike && strike >= 0) {
     d.strike = strike;
     audio.playDig();
@@ -694,10 +731,20 @@ function finishDig() {
   spawnPopEffect(pick.id, spot.x, y, spot.z, beachWorld.scene);
   particles.burst(beachWorld.scene, spot.x, y + 0.2, spot.z, 0xfacc15, 14, 2.8);
 
-  if (addItem(pick.id, 1)) {
-    state.stats.beachFinds++;
+  state.stats.beachFinds++;
+  const tooHeavy = tierOf(pick.id) > state.upgrades.shovel + 1;
+  if (tooHeavy || bagFull()) {
+    leaveInPit(spot.x, spot.z, pick.id);
+    audio.playError();
+    showToast(
+      tooHeavy
+        ? `${def.name} ausgegraben – zu schwer! Du brauchst: ${UPGRADES.shovel.levels[tierOf(pick.id) - 1].name}.`
+        : `${def.name} ausgegraben, aber deine Tasche ist voll. Er bleibt liegen.`,
+      'bad'
+    );
+  } else if (addItem(pick.id, 1)) {
     audio.playPickup(def.category);
-    showToast(`Ausgegraben: ${def.name} (${def.value} €)`, 'ok');
+    showToast(`Ausgegraben: ${def.name} (${sellPrice(def)} €)`, 'ok');
     showItemPopup(pick.id);
   }
 
@@ -706,6 +753,268 @@ function finishDig() {
   spawnBuriedSpot();
   updateStoryProgress();
   saveGame();
+}
+
+// ------------------------------------------------------------
+// Liegengebliebene Funde (zu schwer oder Tasche voll)
+// ------------------------------------------------------------
+
+const stuckMeshes = new Map();
+
+function syncStuck() {
+  for (const [entry, mesh] of stuckMeshes) {
+    if (!state.stuck.includes(entry)) {
+      world.remove(mesh);
+      stuckMeshes.delete(entry);
+    }
+  }
+  for (const entry of state.stuck) {
+    if (stuckMeshes.has(entry)) continue;
+    const g = new THREE.Group();
+    g.position.set(entry.x, beachWorld.getHeight(entry.x, entry.z), entry.z);
+    const item = createItemModel(entry.id, textures);
+    item.position.y = 0.16;
+    item.rotation.set(0.3, entry.x, 0.25);
+    item.scale.setScalar(1.3);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.1, 8, 22), new THREE.MeshStandardMaterial({ color: 0xc9a873, roughness: 0.95 }));
+    rim.rotation.x = Math.PI / 2;
+    rim.scale.z = 0.5;
+    rim.position.y = 0.03;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.66, 0.76, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.07;
+    g.add(item, rim, ring);
+    world.add(g);
+    stuckMeshes.set(entry, g);
+  }
+}
+
+function leaveInPit(x, z, id) {
+  state.stuck.push({ x, z, id });
+  if (state.stuck.length > 25) state.stuck.shift();
+  syncStuck();
+}
+
+function stuckPrompt() {
+  const entry = state.stuck.find((s) => Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 2.2);
+  if (!entry) return null;
+  const def = ITEMS[entry.id];
+  const tooHeavy = tierOf(entry.id) > state.upgrades.shovel + 1;
+  return {
+    text: tooHeavy
+      ? `${def.name}: zu schwer – du brauchst ${UPGRADES.shovel.levels[tierOf(entry.id) - 1].name}`
+      : `[E] ${def.name} aufheben (${sellPrice(def)} €)`,
+    action: () => {
+      if (tooHeavy) return audio.playError();
+      if (!addItem(entry.id, 1)) return;
+      state.stuck.splice(state.stuck.indexOf(entry), 1);
+      syncStuck();
+      audio.playPickup(def.category);
+      showItemPopup(entry.id);
+      saveGame();
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// Helfer: einstellen, schulen, bezahlen, kündigen
+// ------------------------------------------------------------
+
+let chestWarned = false;
+const helperCrew = createHelperCrew({
+  scene: world,
+  getHeight: beachWorld.getHeight,
+  colliders: beachWorld.colliders,
+  home: office.home,
+  canDig: () => state.chest.length < upgradeValue('chest'),
+  onDigStrike: (pos) => particles.burst(world, pos.x, pos.y + 0.1, pos.z, 0xd9be8f, 5, 1.6),
+  onDeliver: (id) => {
+    if (!id || state.chest.length >= upgradeValue('chest')) return;
+    state.chest.push(id);
+    updateCarryHud();
+    if (state.chest.length >= upgradeValue('chest') && !chestWarned) {
+      chestWarned = true;
+      showToast('Die Helfer-Kiste ist voll – leere sie, damit weitergegraben wird.', 'bad');
+    }
+  },
+});
+
+const helperLimit = () => (state.flags.factoryUnlocked ? HELPER_LIMIT_WAREHOUSE : HELPER_LIMIT_BEACH);
+const hireFee = (a) => Math.round(a.fee * (1 + state.helpers.length * 0.6));
+const trainCost = (h) => [150, 450, 1200][h.level];
+const activeWages = () => state.helpers.filter((h) => !h.paused).reduce((sum, h) => sum + h.wage, 0);
+
+function createApplicant() {
+  const used = new Set([...state.helpers, ...state.applicants].map((h) => h.name));
+  const free = HELPER_NAMES.filter((n) => !used.has(n));
+  const name = free.length ? free[Math.floor(Math.random() * free.length)] : `Aushilfe ${Math.floor(Math.random() * 90) + 10}`;
+  const speed = Math.round((0.8 + Math.random() * 0.5) * 100) / 100;
+  const luck = Math.round(Math.random() * 6) / 10;
+  return {
+    id: `h${Date.now().toString(36)}${Math.floor(Math.random() * 1e5)}`,
+    name,
+    look: Math.floor(Math.random() * 60),
+    speed,
+    luck,
+    wage: Math.round(2 + speed * 4 + luck * 6),
+    fee: Math.round((40 + speed * 40 + luck * 90) / 5) * 5,
+  };
+}
+
+function fillApplicants() {
+  while (state.applicants.length < 3) state.applicants.push(createApplicant());
+}
+
+function emptyChest() {
+  if (!state.chest.length) {
+    showToast('Die Helfer-Kiste ist noch leer.', '');
+    return;
+  }
+  const total = state.chest.reduce((sum, id) => sum + sellPrice(ITEMS[id]), 0);
+  showToast(`${state.chest.length} Funde deiner Helfer verkauft: +${total} €`, 'ok');
+  state.stats.scrapSold += state.chest.length;
+  state.chest = [];
+  state.flags.emptiedChest = true;
+  chestWarned = false;
+  addMoney(total);
+  floatText(`+${total} €`);
+  audio.playCash();
+  updateCarryHud();
+  saveGame();
+}
+
+let wageTimer = 0;
+function updateWages(dt) {
+  if (!state.helpers.length) return;
+  wageTimer += dt;
+  if (wageTimer < 60) return;
+  wageTimer = 0;
+  let paid = 0;
+  for (const h of state.helpers) {
+    if (h.paused) continue;
+    if (state.money - paid >= h.wage) paid += h.wage;
+    else {
+      h.paused = true;
+      showToast(`Kein Geld für den Lohn: ${h.name} macht Pause.`, 'bad');
+    }
+  }
+  if (paid) {
+    state.money -= paid;
+    updateMoneyHud();
+    showToast(`Löhne bezahlt: -${paid} €`, '');
+  }
+  if (activeModal === 'office') renderOfficeModal();
+}
+
+function updateMoneyHud() {
+  el.moneyVal.textContent = `${state.money.toLocaleString('de-DE')} €`;
+}
+
+function pay(price) {
+  if (state.money < price) {
+    showToast('Dafür reicht dein Geld noch nicht.', 'bad');
+    audio.playError();
+    return false;
+  }
+  state.money -= price;
+  updateMoneyHud();
+  audio.playBuy();
+  return true;
+}
+
+function officeChanged() {
+  helperCrew.sync(state.helpers);
+  updateCarryHud();
+  updateStoryProgress();
+  renderOfficeModal();
+  saveGame();
+}
+
+const percent = (v) => `${Math.round(v * 100)} %`;
+
+function renderOfficeModal() {
+  fillApplicants();
+  document.getElementById('office-title').textContent = state.flags.factoryUnlocked ? 'Büro · Dein Team' : 'Strand-Büro';
+  document.getElementById('office-status').innerHTML = `
+    <b>${state.helpers.length} / ${helperLimit()}</b> Helfer ·
+    Lohn <b>${activeWages()} €</b> pro Minute ·
+    Kiste <b>${state.chest.length} / ${upgradeValue('chest')}</b>
+    ${state.flags.factoryUnlocked ? '' : '<br><small>Mit dem Warehouse bekommst du Platz für 8 Helfer.</small>'}`;
+
+  const team = document.getElementById('office-team');
+  team.innerHTML = state.helpers.length ? '' : '<p class="muted">Noch niemand eingestellt.</p>';
+  for (const h of state.helpers) {
+    const card = document.createElement('div');
+    card.className = 'shop-card';
+    const zones = Object.entries(HELPER_ZONES)
+      .map(([id, z]) => `<option value="${id}" ${h.zone === id ? 'selected' : ''}>${z.name} – ${z.info}</option>`)
+      .join('');
+    card.innerHTML = `
+      <h3>${h.name} <small>Stufe ${h.level + 1}</small></h3>
+      <p>Tempo ${percent(h.speed + h.level * 0.2)} · Gespür ${percent(h.luck)} · Lohn ${h.wage} €/Min<br>
+      Hebt Funde bis Gewichtsklasse ${h.level + 1} von 4 · <b>${h.paused ? 'macht Pause' : 'gräbt'}</b></p>
+      <select>${zones}</select>
+      <div class="btn-row">
+        <button class="tab-btn" data-a="pause">${h.paused ? 'Weiterarbeiten' : 'Pause'}</button>
+        <button class="btn-primary" data-a="train" ${h.level >= 3 || state.money < trainCost(h) ? 'disabled' : ''}>${h.level >= 3 ? 'Voll ausgebildet' : `Schulen ${trainCost(h)} €`}</button>
+        <button class="close-btn danger" data-a="fire">Kündigen</button>
+      </div>`;
+    card.querySelector('select').addEventListener('change', (e) => {
+      h.zone = e.target.value;
+      saveGame();
+    });
+    card.querySelector('[data-a="pause"]').addEventListener('click', () => {
+      h.paused = !h.paused;
+      officeChanged();
+    });
+    card.querySelector('[data-a="train"]').addEventListener('click', () => {
+      if (h.level >= 3 || !pay(trainCost(h))) return;
+      h.level++;
+      h.wage += 3;
+      showToast(`${h.name} ist jetzt Stufe ${h.level + 1}.`, 'ok');
+      officeChanged();
+    });
+    const fire = card.querySelector('[data-a="fire"]');
+    fire.addEventListener('click', () => {
+      // Zweiter Klick bestätigt
+      if (fire.dataset.sure !== '1') {
+        fire.dataset.sure = '1';
+        fire.textContent = 'Wirklich kündigen?';
+        return;
+      }
+      state.helpers = state.helpers.filter((x) => x !== h);
+      showToast(`${h.name} wurde gekündigt.`, '');
+      officeChanged();
+    });
+    team.appendChild(card);
+  }
+
+  const list = document.getElementById('office-applicants');
+  list.innerHTML = '';
+  const full = state.helpers.length >= helperLimit();
+  for (const a of state.applicants) {
+    const card = document.createElement('div');
+    card.className = 'shop-card';
+    card.innerHTML = `
+      <h3>${a.name}</h3>
+      <p>Tempo ${percent(a.speed)} · Gespür ${percent(a.luck)}<br>Lohn ${a.wage} € pro Minute</p>
+      <div class="card-foot">
+        <span class="price-tag">${hireFee(a)} €</span>
+        <button class="btn-primary" ${full || state.money < hireFee(a) ? 'disabled' : ''}>${full ? 'Kein Platz' : 'Einstellen'}</button>
+      </div>`;
+    card.querySelector('button').addEventListener('click', () => {
+      if (state.helpers.length >= helperLimit() || !pay(hireFee(a))) return;
+      state.applicants = state.applicants.filter((x) => x !== a);
+      state.helpers.push({ ...a, level: 0, zone: 'near', paused: false });
+      state.flags.hiredOnce = true;
+      showToast(`${a.name} arbeitet jetzt für dich!`, 'ok');
+      officeChanged();
+    });
+    list.appendChild(card);
+  }
 }
 
 // ------------------------------------------------------------
@@ -798,9 +1107,10 @@ function placeMachineAt(id, gx, gz, rot, skipInventory = false) {
   if (machines.has(key)) return false;
 
   const mesh = createMachineModel(id, textures);
-  mesh.position.set(gx, 0.02, gz);
+  mesh.position.set(gx, FY + 0.02, gz);
+  shine(mesh);
   mesh.rotation.y = rot * (Math.PI / 2);
-  factoryWorld.scene.add(mesh);
+  world.add(mesh);
 
   machines.set(key, {
     id,
@@ -815,7 +1125,7 @@ function placeMachineAt(id, gx, gz, rot, skipInventory = false) {
   if (!skipInventory) {
     mesh.scale.setScalar(0.01);
     spawning.push({ mesh, t: 0 });
-    particles.burst(factoryWorld.scene, gx, 0.2, gz, 0x94a3b8, 20, 2.2);
+    particles.burst(world, gx, FY + 0.2, gz, 0x94a3b8, 20, 2.2);
     if (id === 'shipper') state.flags.placedShipper = true;
     removeItem(id, 1);
     audio.playPlace();
@@ -831,7 +1141,7 @@ function removeMachineAt(gx, gz) {
   const key = `${gx},${gz}`;
   const m = machines.get(key);
   if (!m) return false;
-  factoryWorld.scene.remove(m.mesh);
+  world.remove(m.mesh);
   machines.delete(key);
   addItem(m.id, 1);
   audio.playRemove();
@@ -843,13 +1153,13 @@ function removeMachineAt(gx, gz) {
 function spawnWorldScrap(itemId, x, z) {
   if (worldItems.length >= 46) return false;
   const mesh = createItemModel(itemId, textures);
-  mesh.position.set(x, 0.62, z);
+  mesh.position.set(x, FY + 0.62, z);
   mesh.scale.setScalar(0.88);
-  factoryWorld.scene.add(mesh);
+  world.add(mesh);
   worldItems.push({
     id: itemId,
     mesh,
-    pos: new THREE.Vector3(x, 0.62, z),
+    pos: new THREE.Vector3(x, FY + 0.62, z),
     age: 0,
   });
   return true;
@@ -868,7 +1178,7 @@ function updateGhostPreview() {
   }
 
   if (ghostItemId !== slot.id) {
-    if (ghostMesh) factoryWorld.scene.remove(ghostMesh);
+    if (ghostMesh) world.remove(ghostMesh);
     ghostMesh = createMachineModel(slot.id, textures);
     ghostMesh.traverse((obj) => {
       if (obj.isMesh) {
@@ -882,7 +1192,7 @@ function updateGhostPreview() {
         });
       }
     });
-    factoryWorld.scene.add(ghostMesh);
+    world.add(ghostMesh);
     ghostItemId = slot.id;
   }
 
@@ -902,12 +1212,12 @@ function updateGhostPreview() {
   let valid = factoryWorld.isBuildableCell(gx, gz, state.flags.bigHallUnlocked) && !machines.has(key);
   if (slot.id === 'drill_rig') {
     const d = Math.hypot(gx - factoryWorld.boreholePos.x, gz - factoryWorld.boreholePos.z);
-    if (d > 5.0) valid = false;
+    if (d > 5.6) valid = false;
   }
 
   ghostPos = { gx, gz, valid };
   ghostMesh.visible = true;
-  ghostMesh.position.set(gx, 0.04, gz);
+  ghostMesh.position.set(gx, FY + 0.04, gz);
   ghostMesh.rotation.y = ghostRot * (Math.PI / 2);
   const tint = valid ? 0x22c55e : 0xef4444;
   ghostMesh.traverse((obj) => {
@@ -935,7 +1245,7 @@ function updateFactoryMachines(dt, elapsed) {
 
     if (m.id === 'drill_rig') {
       const dist = Math.hypot(m.gx - bhPos.x, m.gz - bhPos.z);
-      const nearHole = dist <= 5.2;
+      const nearHole = dist <= 5.6;
       if (m.mesh.userData.auger) {
         m.mesh.userData.auger.rotation.y += dt * (nearHole ? 9.5 : 1.0);
         m.mesh.userData.auger.position.y = 0.75 + Math.sin(elapsed * 7 + m.animPhase) * (nearHole ? 0.16 : 0);
@@ -985,7 +1295,7 @@ function updateFactoryMachines(dt, elapsed) {
     const m = machines.get(`${gx},${gz}`);
 
     if (!m) {
-      it.pos.y += (0.06 - it.pos.y) * Math.min(1, dt * 8);
+      it.pos.y += (FY + 0.06 - it.pos.y) * Math.min(1, dt * 8);
       it.mesh.position.copy(it.pos);
       continue;
     }
@@ -996,14 +1306,14 @@ function updateFactoryMachines(dt, elapsed) {
       if (countItem(it.id) < reservedCount(it.id) && hasRoomFor(it.id)) {
         addItem(it.id, 1);
         showToast(`Für die Drohne aufgehoben: ${def.shortName}`, 'ok');
-        factoryWorld.scene.remove(it.mesh);
+        world.remove(it.mesh);
         worldItems.splice(i, 1);
         continue;
       }
       const val = def ? def.value : 10;
-      const payout = Math.round(val * (gx >= 14 ? 1.5 : 1.1));
-      particles.burst(factoryWorld.scene, it.pos.x, 1.1, it.pos.z, 0x4ade80, 8, 2);
-      factoryWorld.scene.remove(it.mesh);
+      const payout = Math.round(val * (gx - WH.x >= 12 ? 1.5 : 1.1));
+      particles.burst(world, it.pos.x, FY + 1.1, it.pos.z, 0x4ade80, 8, 2);
+      world.remove(it.mesh);
       worldItems.splice(i, 1);
       state.stats.scrapSold++;
       state.stats.autoShipped++;
@@ -1041,7 +1351,7 @@ function updateFactoryMachines(dt, elapsed) {
         it.pos.x = cx;
         it.pos.z = cz;
       }
-      it.pos.y += (0.6 - it.pos.y) * Math.min(1, dt * 10);
+      it.pos.y += (FY + 0.6 - it.pos.y) * Math.min(1, dt * 10);
       it.mesh.position.copy(it.pos);
     }
   }
@@ -1053,12 +1363,12 @@ function updateFactoryMachines(dt, elapsed) {
 
 function spawnDroneEntity(index) {
   const mesh = createDroneModel();
-  const baseX = state.flags.bigHallUnlocked ? factoryWorld.dronePadPos.x : 4.5;
-  const baseZ = state.flags.bigHallUnlocked ? factoryWorld.dronePadPos.z : 1.0;
+  const baseX = state.flags.bigHallUnlocked ? factoryWorld.dronePadPos.x : WH.x + 4;
+  const baseZ = state.flags.bigHallUnlocked ? factoryWorld.dronePadPos.z : WH.z - 4;
   const angle = index * 1.4;
-  const home = new THREE.Vector3(baseX + Math.cos(angle) * 1.8, 3.2 + (index % 3) * 0.45, baseZ + Math.sin(angle) * 1.8);
+  const home = new THREE.Vector3(baseX + Math.cos(angle) * 1.8, FY + 3.2 + (index % 3) * 0.45, baseZ + Math.sin(angle) * 1.8);
   mesh.position.copy(home);
-  factoryWorld.scene.add(mesh);
+  world.add(mesh);
 
   const cargo = new THREE.Mesh(
     new THREE.BoxGeometry(0.32, 0.24, 0.32),
@@ -1143,7 +1453,7 @@ function updateDrones(dt, elapsed) {
       const a = idx * 1.4;
       d.home.set(
         factoryWorld.dronePadPos.x + Math.cos(a) * 1.8,
-        3.5 + (idx % 3) * 0.45,
+        FY + 3.5 + (idx % 3) * 0.45,
         factoryWorld.dronePadPos.z + Math.sin(a) * 1.8
       );
     }
@@ -1169,7 +1479,7 @@ function updateDrones(dt, elapsed) {
         }
       }
     } else if (d.mode === 'deliver') {
-      const exitTarget = new THREE.Vector3(0, 4.4, -28);
+      const exitTarget = new THREE.Vector3(factoryWorld.droneExit.x, FY + 8, factoryWorld.droneExit.z);
       d.mesh.position.lerp(exitTarget, Math.min(1, dt * 1.55));
       d.mesh.lookAt(exitTarget);
       if (d.mesh.position.distanceTo(exitTarget) < 1.6) {
@@ -1220,6 +1530,10 @@ function openModal(name) {
     renderShopModal();
     el.shopModal.classList.add('open');
   }
+  if (name === 'office') {
+    renderOfficeModal();
+    document.getElementById('office-modal').classList.add('open');
+  }
   if (name === 'bench') {
     renderWorkbenchModal();
     el.benchModal.classList.add('open');
@@ -1233,6 +1547,7 @@ function closeAllModals(silent = false) {
   el.menuModal.classList.remove('open');
   el.shopModal.classList.remove('open');
   el.benchModal.classList.remove('open');
+  document.getElementById('office-modal').classList.remove('open');
   if (!silent) {
     audio.setAmbientPaused(false);
     requestLock();
@@ -1284,111 +1599,150 @@ function renderInventoryModal() {
   buildGrid(el.invBagGrid, state.bag, 'bag');
 }
 
+let shopKind = 'kiosk';
+
+function openShop(kind) {
+  shopKind = kind;
+  openModal('shop');
+}
+
+const isOwned = (offer) =>
+  (offer.id === 'buy_detector_basic' && state.flags.hasDetector) ||
+  (offer.id === 'buy_detector_pro' && state.flags.hasProDetector) ||
+  (offer.id === 'buy_factory_license' && state.flags.factoryUnlocked) ||
+  (offer.id === 'buy_deep_drill' && state.borehole.drillTier >= 2) ||
+  (offer.id === 'buy_big_hall' && state.flags.bigHallUnlocked);
+
+function buyOffer(offer) {
+  if (isOwned(offer) || !isUnlocked(offer)) return false;
+  if (offer.itemId && !hasRoomFor(offer.itemId)) {
+    showToast('Inventar voll!', 'bad');
+    audio.playError();
+    return false;
+  }
+  if (!pay(offer.price)) return false;
+
+  if (offer.type === 'tool') {
+    addItem(offer.itemId, 1);
+    if (offer.itemId === 'detector_basic') state.flags.hasDetector = true;
+    if (offer.itemId === 'detector_pro') state.flags.hasProDetector = true;
+    showToast(`${offer.name} gekauft! Wähle ihn in der Hotbar.`, 'ok');
+  } else if (offer.type === 'machine') {
+    addItem(offer.itemId, 1);
+    showToast(`${offer.name} gekauft! Mit Linksklick im Warehouse aufstellen.`, 'ok');
+  } else if (offer.type === 'unlock_factory') {
+    state.flags.factoryUnlocked = true;
+    showToast('Das Warehouse gehört dir! Das Tor an der Straße ist offen.', 'ok');
+    audio.playStoryStep();
+  } else if (offer.type === 'upgrade_drill') {
+    state.borehole.drillTier = 2;
+    factoryWorld.updateDrillDisplay(state.borehole);
+    showToast('Tiefen-Bohrkopf (Tier 2) montiert! Du erreichst jetzt bis 80 m.', 'ok');
+  } else if (offer.type === 'reset_borehole') {
+    state.borehole.depth = 0;
+    state.borehole.layerIndex = 0;
+    state.borehole.exposedScrap = 8;
+    state.borehole.layerRemaining = BOREHOLE_LAYERS.map((l) => l.reserve);
+    factoryWorld.updateDrillDisplay(state.borehole);
+    showToast('Neues Bohrloch erschlossen – alle Erdschichten wieder voll!', 'ok');
+  } else if (offer.type === 'unlock_big_hall') {
+    state.flags.bigHallUnlocked = true;
+    showToast('Das Rolltor öffnet sich – willkommen in der Großen Halle!', 'ok');
+    updatePlace(true);
+  }
+
+  updateStoryProgress();
+  saveGame();
+  return true;
+}
+
+function shopCard({ icon, title, text, price, label, disabled, locked, onBuy }) {
+  const card = document.createElement('div');
+  card.className = locked ? 'shop-card locked' : 'shop-card';
+  card.innerHTML = `
+    <div style="display:flex; align-items:center; gap:10px;">
+      ${icon ? `<div class="slot-icon">${icon}</div>` : ''}
+      <h3>${title}</h3>
+    </div>
+    <p>${text}</p>
+    <div class="card-foot">
+      <span class="price-tag">${price}</span>
+      <button class="btn-primary" ${disabled ? 'disabled' : ''}>${label}</button>
+    </div>`;
+  card.querySelector('button').addEventListener('click', () => {
+    onBuy();
+    if (activeModal === 'shop') renderShopModal();
+  });
+  return card;
+}
+
+function shopHeading(text) {
+  const h = document.createElement('h4');
+  h.className = 'shop-heading';
+  h.textContent = text;
+  return h;
+}
+
 function renderShopModal() {
-  const isBeach = state.phase === 'beach';
-  el.shopTitle.textContent = isBeach ? 'Strand-Kiosk · Schätze & Ausrüstung' : 'SCRAP-TECH SHOP · Maschinen & Ausbau';
+  const kiosk = shopKind === 'kiosk';
+  el.shopTitle.textContent = kiosk ? 'Strand-Kiosk · Verkauf & Upgrades' : 'Technik-Theke · Maschinen & Ausbau';
 
   const summary = getSellableSummary();
   el.shopSellBar.innerHTML = `
     <div class="quest-card" style="flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:14px;">
       <div>
-        <h3>${isBeach ? 'Strand-Funde verkaufen' : 'Schrott & Metalle verkaufen'}</h3>
-        <p>${summary.pieces > 0 ? `${summary.pieces} verkaufbare Teile im Inventar (Wert: ${summary.total} €)` : 'Aktuell keine verkaufbaren Funde im Inventar.'}</p>
+        <h3>${kiosk ? 'Strand-Funde verkaufen' : 'Schrott & Metalle verkaufen'}</h3>
+        <p>${summary.pieces > 0 ? `${summary.pieces} verkaufbare Teile (Wert: ${summary.total} €)` : 'Aktuell keine verkaufbaren Funde.'}</p>
       </div>
       <button id="btn-sell-all" class="btn-primary" ${summary.pieces === 0 ? 'disabled' : ''}>Alles verkaufen (+${summary.total} €)</button>
     </div>
   `;
-  const sellBtn = el.shopSellBar.querySelector('#btn-sell-all');
-  if (sellBtn) {
-    sellBtn.addEventListener('click', () => {
-      sellAllRelicsAndScrap(false);
-      renderShopModal();
-    });
+  el.shopSellBar.querySelector('#btn-sell-all').addEventListener('click', () => {
+    sellAllRelicsAndScrap();
+    renderShopModal();
+  });
+
+  el.shopGrid.innerHTML = '';
+  if (kiosk) {
+    el.shopGrid.appendChild(shopHeading('Upgrades'));
+    for (const [key, up] of Object.entries(UPGRADES)) {
+      const level = state.upgrades[key];
+      const next = up.levels[level + 1];
+      el.shopGrid.appendChild(shopCard({
+        title: `${up.title} <small>Stufe ${level + 1}/${up.levels.length}</small>`,
+        text: next
+          ? `Jetzt: ${up.levels[level].name}<br>Neu: <b>${next.name}</b> – ${next.info}`
+          : `${up.levels[level].name} – ${up.levels[level].info}`,
+        price: next ? `${next.price.toLocaleString('de-DE')} €` : 'Maximal',
+        label: next ? 'Verbessern' : 'Fertig',
+        disabled: !next || state.money < next.price,
+        onBuy: () => {
+          if (!next || !pay(next.price)) return;
+          state.upgrades[key]++;
+          showToast(`Neu: ${next.name}`, 'ok');
+          updateCarryHud();
+          updateStoryProgress();
+          saveGame();
+        },
+      }));
+    }
+    el.shopGrid.appendChild(shopHeading('Ausrüstung & Warehouse'));
   }
 
-  const catalog = isBeach ? SHOP_CATALOG.beach : SHOP_CATALOG.factory;
-  el.shopGrid.innerHTML = '';
-
-  for (const offer of catalog) {
-    const owned =
-      (offer.id === 'buy_detector_basic' && state.flags.hasDetector) ||
-      (offer.id === 'buy_detector_pro' && state.flags.hasProDetector) ||
-      (offer.id === 'buy_factory_license' && state.flags.factoryUnlocked) ||
-      (offer.id === 'buy_deep_drill' && state.borehole.drillTier >= 2) ||
-      (offer.id === 'buy_big_hall' && state.flags.bigHallUnlocked);
-
+  for (const offer of kiosk ? SHOP_CATALOG.beach : SHOP_CATALOG.factory) {
+    const owned = isOwned(offer);
     const locked = !owned && !isUnlocked(offer);
     const lockStep = locked ? STORY_STEPS.findIndex((s) => s.id === offer.needs) + 1 : 0;
-    const canAfford = state.money >= offer.price;
-
-    const card = document.createElement('div');
-    card.className = locked ? 'shop-card locked' : 'shop-card';
-    card.innerHTML = `
-      <div style="display:flex; align-items:center; gap:10px;">
-        ${offer.itemId ? `<div class="slot-icon">${itemIcon(offer.itemId)}</div>` : ''}
-        <h3>${offer.name}</h3>
-      </div>
-      <p>${offer.desc}</p>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:6px;">
-        <span class="price-tag">${owned ? 'Freigeschaltet' : `${offer.price.toLocaleString('de-DE')} €`}</span>
-        <button class="btn-primary" ${owned || locked || !canAfford ? 'disabled' : ''}>
-          ${owned ? 'Besitzt du' : locked ? `Ab Schritt ${lockStep}` : 'Kaufen'}
-        </button>
-      </div>
-    `;
-
-    const btn = card.querySelector('button');
-    btn.addEventListener('click', () => {
-      if (owned || locked || state.money < offer.price) return;
-      if (offer.itemId && !hasRoomFor(offer.itemId)) {
-        showToast('Inventar voll!', 'bad');
-        audio.playError();
-        return;
-      }
-      state.money -= offer.price;
-      el.moneyVal.textContent = `${state.money.toLocaleString('de-DE')} €`;
-      audio.playBuy();
-
-      if (offer.type === 'tool') {
-        addItem(offer.itemId, 1);
-        if (offer.itemId === 'detector_basic') state.flags.hasDetector = true;
-        if (offer.itemId === 'detector_pro') state.flags.hasProDetector = true;
-        showToast(`${offer.name} gekauft! Wähle ihn in der Hotbar.`, 'ok');
-      } else if (offer.type === 'machine') {
-        addItem(offer.itemId, 1);
-        showToast(`${offer.name} gekauft! Mit Linksklick auf dem Raster platzieren.`, 'ok');
-      } else if (offer.type === 'unlock_factory') {
-        state.flags.factoryUnlocked = true;
-        showToast('Glückwunsch! Du ziehst in deine eigene Fabrikhalle um!', 'ok');
-        closeAllModals(true);
-        travelTo('factory');
-        audio.setAmbientPaused(false);
-        requestLock();
-        saveGame();
-        return;
-      } else if (offer.type === 'upgrade_drill') {
-        state.borehole.drillTier = 2;
-        factoryWorld.updateDrillDisplay(state.borehole);
-        showToast('Tiefen-Bohrkopf (Tier 2) montiert! Du erreichst jetzt bis 80 m.', 'ok');
-      } else if (offer.type === 'reset_borehole') {
-        state.borehole.depth = 0;
-        state.borehole.layerIndex = 0;
-        state.borehole.exposedScrap = 8;
-        state.borehole.layerRemaining = BOREHOLE_LAYERS.map((l) => l.reserve);
-        factoryWorld.updateDrillDisplay(state.borehole);
-        showToast('Neues Bohrloch erschlossen – alle Erdschichten wieder voll!', 'ok');
-      } else if (offer.type === 'unlock_big_hall') {
-        state.flags.bigHallUnlocked = true;
-        el.phaseVal.textContent = 'Fabrik · Große Halle';
-        showToast('Das große Rolltor öffnet sich – willkommen in der Großen Fabrikhalle!', 'ok');
-      }
-
-      updateStoryProgress();
-      renderShopModal();
-      saveGame();
-    });
-
-    el.shopGrid.appendChild(card);
+    el.shopGrid.appendChild(shopCard({
+      icon: offer.itemId ? itemIcon(offer.itemId) : '',
+      title: offer.name,
+      text: offer.desc,
+      price: owned ? 'Freigeschaltet' : `${offer.price.toLocaleString('de-DE')} €`,
+      label: owned ? 'Besitzt du' : locked ? `Ab Schritt ${lockStep}` : 'Kaufen',
+      disabled: owned || locked || state.money < offer.price,
+      locked,
+      onBuy: () => buyOffer(offer),
+    }));
   }
 }
 
@@ -1431,10 +1785,6 @@ function setMenuTab(tab) {
   updateSettingsUI();
   el.panelMap.style.display = tab === 'map' ? 'block' : 'none';
   el.panelQuests.style.display = tab === 'quests' ? 'block' : 'none';
-
-  el.btnTravelPhase.style.display = state.flags.factoryUnlocked ? 'inline-block' : 'none';
-  el.btnTravelPhase.textContent =
-    state.phase === 'beach' ? 'Zur Fabrikhalle reisen' : 'Zurück zum Strand reisen';
 
   if (tab === 'map') drawLiveMap();
   else if (tab === 'quests') renderQuestsPanel();
@@ -1566,86 +1916,70 @@ function drawLiveMap() {
     return g;
   };
 
-  if (state.phase === 'beach') {
-    const toX = (x) => ((x + 82) / 164) * w;
-    const toY = (z) => ((z + 20) / 106) * h;
-    const shore = toY(-2);
+  const toX = (x) => ((x + 76) / 152) * w;
+  const toY = (z) => ((z + 14) / 86) * h;
+  const area = (x1, z1, x2, z2, fill, stroke) => mapBox(ctx, toX(x1), toY(z1), toX(x2) - toX(x1), toY(z2) - toY(z1), fill, stroke);
+  const spot = (pos, text, color, dy = 16) => {
+    mapDot(ctx, toX(pos.x), toY(pos.z), 6, color);
+    if (text) mapLabel(ctx, text, toX(pos.x), toY(pos.z) + dy);
+  };
+  const shore = toY(-2);
 
-    ctx.fillStyle = gradient(0, shore, '#05557f', '#2bb4d6');
-    ctx.fillRect(0, 0, w, shore);
-    ctx.fillStyle = gradient(shore, h, '#f4deaa', '#d9b978');
-    ctx.fillRect(0, shore, w, h - shore);
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-    for (let row = 0; row < 3; row++) {
-      ctx.lineWidth = 3 - row;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 10) ctx.lineTo(x, shore - row * 14 + Math.sin(x * 0.05 + row * 2 + performance.now() * 0.002) * 3);
-      ctx.stroke();
-    }
-
-    // Palmenwald rundherum
-    for (let i = 0; i < 230; i++) {
-      const side = i % 3;
-      const x = side === 0 ? mapNoise(i) * w : side === 1 ? mapNoise(i) * toX(-72) : toX(72) + mapNoise(i) * (w - toX(72));
-      const y = side === 0 ? toY(75) + mapNoise(i + 9) * (h - toY(75)) : shore + 10 + mapNoise(i + 5) * (h - shore);
-      mapTree(ctx, x, y, 8 + mapNoise(i + 2) * 5);
-    }
-
-    mapBox(ctx, toX(-9.7), toY(-15), toX(-6.3) - toX(-9.7), toY(3) - toY(-15), '#9a6a3f', '#5c3d22');
-    mapBox(ctx, toX(5), toY(5), toX(15) - toX(5), toY(11) - toY(5), '#1d8fc4', '#f8fafc');
-    mapLabel(ctx, 'STRAND-KIOSK', toX(10), toY(14.5));
-    mapLabel(ctx, 'STEG', toX(-8), toY(-17));
-
-    if (!state.flags.foundStarter) {
-      mapDot(ctx, toX(beachWorld.starterPos.x), toY(beachWorld.starterPos.z), 7, '#facc15');
-      mapLabel(ctx, 'Glitzernder Fund', toX(beachWorld.starterPos.x), toY(beachWorld.starterPos.z) - 18);
-    }
-    drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
-  } else {
-    const toX = (x) => ((x + 45) / 92) * w;
-    const toY = (z) => ((z + 44) / 76) * h;
-    const area = (x1, z1, x2, z2, fill, stroke) => mapBox(ctx, toX(x1), toY(z1), toX(x2) - toX(x1), toY(z2) - toY(z1), fill, stroke);
-
-    ctx.fillStyle = gradient(0, h, '#22362a', '#16241d');
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 90; i++) {
-      const x = mapNoise(i) * w;
-      const y = mapNoise(i + 31) * h;
-      if (x < toX(-28) || x > toX(43) || y > toY(23)) mapTree(ctx, x, y, 8);
-    }
-    ctx.fillStyle = '#2b303a';
-    ctx.fillRect(0, toY(-43), w, toY(-32) - toY(-43));
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([16, 14]);
+  ctx.fillStyle = gradient(0, shore, '#05557f', '#2bb4d6');
+  ctx.fillRect(0, 0, w, shore);
+  ctx.fillStyle = gradient(shore, h, '#f4deaa', '#d9b978');
+  ctx.fillRect(0, shore, w, h - shore);
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  for (let row = 0; row < 2; row++) {
+    ctx.lineWidth = 3 - row;
     ctx.beginPath();
-    ctx.moveTo(0, toY(-37.5));
-    ctx.lineTo(w, toY(-37.5));
+    for (let x = 0; x <= w; x += 10) ctx.lineTo(x, shore - row * 12 + Math.sin(x * 0.05 + row * 2 + performance.now() * 0.002) * 3);
     ctx.stroke();
-    ctx.setLineDash([]);
-
-    area(-12, -8, 12, 16, gradient(toY(-8), toY(16), '#4b5567', '#323a49'), '#f59e0b');
-    const open = state.flags.bigHallUnlocked;
-    area(12, -8, 40, 18, open ? gradient(toY(-8), toY(18), '#2f5580', '#1e3a5f') : 'rgba(30,36,48,0.85)', open ? '#38bdf8' : '#64748b');
-    area(-16.2, -23, -7.8, -17.2, '#b45309', '#fde68a');
-    mapLabel(ctx, 'WERKSTATT', toX(0), toY(-10.5));
-    mapLabel(ctx, open ? 'GROSSE HALLE' : 'GROSSE HALLE (zu)', toX(26), toY(-10.5));
-    mapLabel(ctx, 'SHOP', toX(-12), toY(-25.5));
-
-    mapDot(ctx, toX(factoryWorld.boreholePos.x), toY(factoryWorld.boreholePos.z), 15, '#0b0f17');
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    for (const [pos, text] of [[factoryWorld.drillTerminalPos, 'Bohrer'], [factoryWorld.shippingPos, 'Versand'], [factoryWorld.workbenchPos, 'Werkbank']]) {
-      mapDot(ctx, toX(pos.x), toY(pos.z), 6, '#4ade80');
-      mapLabel(ctx, text, toX(pos.x), toY(pos.z) + 18);
-    }
-    for (const m of machines.values()) {
-      mapBox(ctx, toX(m.gx) - 5, toY(m.gz) - 5, 10, 10, ITEMS[m.id] ? ITEMS[m.id].color : '#94a3b8', '#0f172a');
-    }
-    for (const d of drones) mapDot(ctx, toX(d.mesh.position.x), toY(d.mesh.position.z), 5, '#38bdf8');
-    drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
   }
+  for (let i = 0; i < 90; i++) {
+    const x = mapNoise(i) * w;
+    const y = toY(42) + mapNoise(i + 9) * (h - toY(42));
+    if (x < toX(-30) || x > toX(32)) mapTree(ctx, x, y, 8 + mapNoise(i + 2) * 4);
+  }
+
+  ctx.fillStyle = '#3a4049';
+  ctx.fillRect(0, toY(28), w, toY(36) - toY(28));
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.moveTo(0, toY(32));
+  ctx.lineTo(w, toY(32));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const owned = state.flags.factoryUnlocked;
+  area(WH.x - 20, WH.z - 10, WH.x + 26, WH.z + 14, owned ? '#4b6478' : '#5b4b4b', owned ? '#38bdf8' : '#f87171');
+  mapLabel(ctx, owned ? 'DEIN WAREHOUSE' : 'WAREHOUSE (zu verkaufen)', toX(WH.x + 3), toY(WH.z + 12));
+  if (owned) {
+    mapDot(ctx, toX(factoryWorld.boreholePos.x), toY(factoryWorld.boreholePos.z), 12, '#0b0f17');
+    spot(factoryWorld.drillTerminalPos, '', '#4ade80');
+    spot(factoryWorld.shippingPos, 'Versand', '#4ade80');
+    spot(factoryWorld.officeDeskPos, 'Büro', '#4ade80', -16);
+    spot(factoryWorld.shopCounterPos, 'Technik', '#4ade80', -16);
+    spot(factoryWorld.workbenchPos, 'Werkbank', '#4ade80');
+    for (const m of machines.values()) {
+      mapBox(ctx, toX(m.gx) - 4, toY(m.gz) - 4, 8, 8, ITEMS[m.id] ? ITEMS[m.id].color : '#94a3b8', '#0f172a');
+    }
+    for (const d of drones) mapDot(ctx, toX(d.mesh.position.x), toY(d.mesh.position.z), 4, '#38bdf8');
+  }
+
+  area(-9.7, -15, -6.3, 3, '#9a6a3f', '#5c3d22');
+  area(5, 5, 15, 10, '#1d8fc4', '#f8fafc');
+  mapLabel(ctx, 'KIOSK', toX(10), toY(13.5));
+  area(-15, 9.8, -11, 13, '#0e7490', '#f8fafc');
+  mapLabel(ctx, 'BÜRO', toX(-13), toY(16));
+  spot(office.chestPos, '', '#facc15');
+
+  for (const entry of state.stuck) mapDot(ctx, toX(entry.x), toY(entry.z), 4, '#dc2626');
+  for (const pos of helperCrew.positions()) mapDot(ctx, toX(pos.x), toY(pos.z), 5, '#8b5cf6');
+  if (!state.flags.foundStarter) spot(beachWorld.starterPos, 'Glitzernder Fund', '#facc15', -18);
+  drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
 }
 
 function drawPlayerMarker(ctx, px, py) {
@@ -1701,8 +2035,30 @@ function updateInteractionPrompt(dt) {
       if (dk < 4.0) {
         currentPrompt = {
           text: '[E] Strand-Kiosk öffnen (Verkaufen & Detektor)',
-          action: () => openModal('shop'),
+          action: () => openShop('kiosk'),
         };
+      }
+    }
+
+    const near = (pos, r) => Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z) < r;
+    if (!currentPrompt) {
+      if (near(office.deskPos, 2.4)) {
+        currentPrompt = { text: '[E] Strand-Büro: Helfer einstellen', action: () => openModal('office') };
+      } else if (near(office.chestPos, 2.0)) {
+        currentPrompt = {
+          text: `[E] Helfer-Kiste leeren (${state.chest.length} Funde)`,
+          action: emptyChest,
+        };
+      } else if (!state.flags.factoryUnlocked && near(factoryWorld.gatePos, 4.5)) {
+        const offer = SHOP_CATALOG.beach.find((o) => o.id === 'buy_factory_license');
+        currentPrompt = {
+          text: isUnlocked(offer)
+            ? `[E] Warehouse kaufen (${offer.price.toLocaleString('de-DE')} €)`
+            : 'Warehouse – zu verkaufen. Erfülle zuerst deine Ziele oben.',
+          action: () => buyOffer(offer),
+        };
+      } else {
+        currentPrompt = stuckPrompt();
       }
     }
 
@@ -1772,10 +2128,12 @@ function updateInteractionPrompt(dt) {
         text: '[E] Haupt-Bohrer starten (tiefer bohren)',
         action: () => runDrillCycle(1.0, false),
       };
-    } else if (dShop < 4.5) {
+    } else if (Math.hypot(player.pos.x - factoryWorld.officeDeskPos.x, player.pos.z - factoryWorld.officeDeskPos.z) < 2.6) {
+      currentPrompt = { text: '[E] Büro: Team verwalten', action: () => openModal('office') };
+    } else if (dShop < 3.2) {
       currentPrompt = {
-        text: '[E] SCRAP-TECH SHOP öffnen',
-        action: () => openModal('shop'),
+        text: '[E] Technik-Theke öffnen',
+        action: () => openShop('tech'),
       };
     } else if (dBench < 3.2) {
       currentPrompt = {
@@ -1805,7 +2163,7 @@ function updateInteractionPrompt(dt) {
           text: `[E] ${def ? def.name : item.id} aufheben`,
           action: () => {
             if (addItem(item.id, 1)) {
-              factoryWorld.scene.remove(item.mesh);
+              world.remove(item.mesh);
               worldItems.splice(nearItemIdx, 1);
               state.stats.scrapCollected++;
               audio.playPickup(def ? def.category : 'scrap');
@@ -1819,7 +2177,8 @@ function updateInteractionPrompt(dt) {
               ? `[E] Schrott von Hand aus dem Bohrloch ziehen (${state.borehole.exposedScrap} lose)`
               : '[E] Loch leer — Geh ans Bohrer-Terminal links zum Weiterbohren!',
           action: () => {
-            if (state.borehole.exposedScrap > 0) {
+            if (state.borehole.exposedScrap > 0 && bagFull()) warnBagFull();
+            else if (state.borehole.exposedScrap > 0) {
               const id = pullLootFromBorehole();
               if (id && addItem(id, 1)) {
                 state.stats.scrapCollected++;
@@ -1891,7 +2250,7 @@ function updatePlayer(dt) {
     camera.updateProjectionMatrix();
   }
 
-  const speed = wantsSprint ? 9.2 : 5.6;
+  const speed = (wantsSprint ? 9.2 : 5.6) * upgradeValue('shoes');
   if (moving) {
     const len = Math.hypot(mx, mz) || 1;
     mx /= len;
@@ -1911,7 +2270,7 @@ function updatePlayer(dt) {
     if (!collidesAt(player.pos.x, nz)) player.pos.z = nz;
   }
 
-  const surf = state.phase === 'beach' ? beachWorld.getSurface(player.pos.x, player.pos.z) : { y: 0, surface: 'concrete' };
+  const surf = state.phase === 'beach' ? beachWorld.getSurface(player.pos.x, player.pos.z) : { y: FY, surface: 'concrete' };
   const floorY = surf.y + player.eyeHeight;
 
   player.velY -= 21 * dt;
@@ -1947,7 +2306,7 @@ function saveGame() {
   if (devMode.isRestoring()) return;
   try {
     const payload = {
-      state,
+      state: { ...state, pos: { x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch } },
       machines: Array.from(machines.values()).map((m) => ({
         id: m.id,
         gx: m.gx,
@@ -1969,13 +2328,14 @@ function loadGame() {
     if (!data || !data.state) return false;
 
     state = Object.assign(createInitialState(), data.state);
+    state.upgrades = Object.assign(createInitialState().upgrades, data.state.upgrades || {});
     state.flags = Object.assign(createInitialState().flags, data.state.flags || {});
     state.stats = Object.assign(createInitialState().stats, data.state.stats || {});
     state.borehole = Object.assign(createInitialState().borehole, data.state.borehole || {});
 
     if (state.flags.foundStarter) beachWorld.starterPickup.visible = false;
     if (state.flags.factoryUnlocked) {
-      Object.assign(state.flags, { foundStarter: true, soldStarter: true, hasDetector: true, hasProDetector: true });
+      Object.assign(state.flags, { foundStarter: true, soldStarter: true, hasDetector: true });
       state.stats.beachFinds = Math.max(3, state.stats.beachFinds);
       beachWorld.starterPickup.visible = false;
     }
@@ -2047,12 +2407,12 @@ el.canvas.addEventListener('mousedown', (e) => {
     }
 
     const slot = getSelectedSlot();
-    if (state.phase === 'factory' && slot && ITEMS[slot.id] && ITEMS[slot.id].placeable) {
+    if (state.flags.factoryUnlocked && state.phase === 'factory' && slot && ITEMS[slot.id] && ITEMS[slot.id].placeable) {
       if (ghostPos.valid) {
         placeMachineAt(slot.id, ghostPos.gx, ghostPos.gz, ghostRot, false);
       } else {
         audio.playError();
-        showToast('Hier nicht platzierbar! (Bohranlagen müssen nah ans Bohrloch)', 'bad');
+        showToast('Hier nicht platzierbar! (Bohranlagen müssen nah an den Schacht)', 'bad');
       }
     } else if (state.phase === 'beach' && currentPrompt && slot && (slot.id === 'detector_basic' || slot.id === 'detector_pro')) {
       currentPrompt.action();
@@ -2158,13 +2518,11 @@ sensInput.addEventListener('input', () => {
   }
 });
 
-el.btnTravelPhase.addEventListener('click', () => {
-  audio.playClick();
-  const next = state.phase === 'beach' ? 'factory' : 'beach';
-  closeAllModals(true);
-  travelTo(next);
-  audio.setAmbientPaused(false);
-  requestLock();
+document.getElementById('office-close').addEventListener('click', () => closeAllModals());
+document.getElementById('office-refresh').addEventListener('click', () => {
+  if (!pay(15)) return;
+  state.applicants = [];
+  renderOfficeModal();
   saveGame();
 });
 
@@ -2216,8 +2574,16 @@ function unlockAllForTesting() {
   state.stats.beachFinds = Math.max(3, state.stats.beachFinds);
   state.stats.handSold = Math.max(5, state.stats.handSold);
   state.stats.autoShipped = Math.max(10, state.stats.autoShipped);
+  Object.assign(state.flags, { hiredOnce: true, emptiedChest: true });
+  for (const key of Object.keys(UPGRADES)) state.upgrades[key] = UPGRADES[key].levels.length - 1;
   state.borehole.drillTier = 2;
   beachWorld.starterPickup.visible = false;
+  fillApplicants();
+  while (state.helpers.length < 3) {
+    const a = createApplicant();
+    state.helpers.push({ ...a, level: 2, zone: ['near', 'west', 'wreck'][state.helpers.length], paused: false });
+  }
+  helperCrew.sync(state.helpers);
 
   addItem('detector_pro', 1);
   for (const id of ['drill_rig', 'extractor', 'magnet_sorter', 'optical_sorter', 'shipper']) addItem(id, 5);
@@ -2226,7 +2592,9 @@ function unlockAllForTesting() {
   addMoney(100000);
 
   if (digging) stopDig();
-  switchPhase('factory', true);
+  updateCarryHud();
+  teleport(WH.x - 2, WH.z - 7, Math.PI);
+  updatePlace(true);
 }
 
 const devMode = setupDevMode({ saveKey: SAVE_KEY, unlockAll: unlockAllForTesting, saveGame, showToast });
@@ -2240,7 +2608,17 @@ const hasSave = loadGame();
 el.btnStartReset.style.display = hasSave ? 'inline-block' : 'none';
 el.btnStartPlay.textContent = hasSave ? 'Weiterspielen' : 'Abenteuer am Strand starten';
 
-switchPhase(state.phase, true);
+activeWorld.scene.add(camera);
+if (state.pos) {
+  teleport(state.pos.x, state.pos.z, state.pos.yaw);
+  player.pitch = state.pos.pitch ?? -0.08;
+}
+else teleport(beachWorld.spawn.x, beachWorld.spawn.z, beachWorld.spawn.yaw);
+updatePlace(true);
+factoryWorld.updateDrillDisplay(state.borehole);
+syncStuck();
+helperCrew.sync(state.helpers);
+updateCarryHud();
 el.moneyVal.textContent = `${state.money.toLocaleString('de-DE')} €`;
 refreshHotbarUI();
 updateHandViewModel();
@@ -2248,25 +2626,27 @@ updateStoryProgress(true);
 openModal('start');
 
 function markerTarget() {
-  const step = STORY_STEPS[state.storyIndex];
-  const beach = state.phase === 'beach';
-  const beachTargets = { starter: beachWorld.starterPos, kiosk: beachWorld.kioskPos };
-  const factoryTargets = {
+  const targets = {
+    starter: beachWorld.starterPos,
+    kiosk: beachWorld.kioskPos,
+    office: office.deskPos,
+    chest: office.chestPos,
+    gate: factoryWorld.gatePos,
     terminal: factoryWorld.drillTerminalPos,
     crate: factoryWorld.shippingPos,
     shop: factoryWorld.shopCounterPos,
     bench: factoryWorld.workbenchPos,
   };
-  return (beach ? beachTargets : factoryTargets)[step.target] || null;
+  return targets[STORY_STEPS[state.storyIndex].target] || null;
 }
 
 function updateMarker(elapsed) {
   const target = markerTarget();
   marker.visible = !!target;
   if (!target) return;
-  if (marker.parent !== activeWorld.scene) activeWorld.scene.add(marker);
-  const ground = state.phase === 'beach' ? beachWorld.getHeight(target.x, target.z) : 0;
-  marker.position.set(target.x, ground + (state.phase === 'beach' ? 4 : 3.3) + Math.sin(elapsed * 3) * 0.2, target.z);
+  if (marker.parent !== world) world.add(marker);
+  const ground = beachWorld.getHeight(target.x, target.z);
+  marker.position.set(target.x, ground + 3.9 + Math.sin(elapsed * 3) * 0.2, target.z);
   marker.rotation.y = elapsed * 1.6;
 }
 
@@ -2289,15 +2669,17 @@ function animate() {
     if (s.t >= 1) spawning.splice(i, 1);
   }
 
-  if (state.phase === 'beach') {
-    beachWorld.update(dt, elapsed);
-    updateClouds(dt);
-  } else {
-    if (drillAnim > 0) drillAnim = Math.max(0, drillAnim - dt * 1.4);
-    factoryWorld.update(dt, elapsed, state.flags.bigHallUnlocked, drillAnim);
-    updateFactoryMachines(dt, elapsed);
-    updateDrones(dt, elapsed);
-    updateGhostPreview();
+  updatePlace();
+  beachWorld.update(dt, elapsed);
+  updateClouds(dt);
+  if (drillAnim > 0) drillAnim = Math.max(0, drillAnim - dt * 1.4);
+  factoryWorld.update(dt, elapsed, state.flags.factoryUnlocked, state.flags.bigHallUnlocked, drillAnim);
+  updateFactoryMachines(dt, elapsed);
+  updateDrones(dt, elapsed);
+  updateGhostPreview();
+  if (activeModal !== 'start') {
+    helperCrew.update(dt, elapsed, state.helpers);
+    updateWages(dt);
   }
 
   for (let i = popEffects.length - 1; i >= 0; i--) {
