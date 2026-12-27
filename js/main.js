@@ -3,6 +3,7 @@
 // ============================================================
 
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -25,6 +26,7 @@ import {
   createItemModel,
   createMachineModel,
   createDroneModel,
+  setItemEnvMap,
 } from './models.js';
 
 import { audio } from './audio.js';
@@ -106,6 +108,10 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 
 const textures = createPBRTextures();
+// Spiegelungen, damit Metalle glänzen
+const pmrem = new THREE.PMREMGenerator(renderer);
+setItemEnvMap(pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture);
+pmrem.dispose();
 const beachWorld = buildBeachWorld(textures);
 const factoryWorld = buildFactoryWorld(textures, renderer);
 factoryWorld.scene.position.set(0, 0, 0);
@@ -461,7 +467,7 @@ function updateHandViewModel() {
 
   handModel = createItemModel(id, textures);
   if (id === 'detector_basic' || id === 'detector_pro') {
-    handModel.position.set(0.32, -0.26, -0.35);
+    handModel.position.set(0.3, -0.2, -0.6);
     handModel.rotation.set(0.08, -0.14, 0.02);
   } else if (ITEMS[id] && ITEMS[id].placeable) {
     handModel.position.set(0.38, -0.32, -0.62);
@@ -532,6 +538,7 @@ function spawnBuriedSpot() {
     const z = b.minZ + 1.5 + Math.random() * (b.maxZ - b.minZ - 3);
     if (Math.hypot(x - beachWorld.kioskPos.x, z - beachWorld.kioskPos.z) < 5.5) continue;
     if (Math.hypot(x - beachWorld.starterPos.x, z - beachWorld.starterPos.z) < 3.0) continue;
+    if (beachWorld.colliders.some((c) => x > c.minX - 0.8 && x < c.maxX + 0.8 && z > c.minZ - 0.8 && z < c.maxZ + 0.8)) continue;
     if (buriedSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) continue;
     buriedSpots.push({ x, z });
     return;
@@ -540,7 +547,7 @@ function spawnBuriedSpot() {
 
 function initBuriedSpots() {
   buriedSpots.length = 0;
-  for (let i = 0; i < 14; i++) spawnBuriedSpot();
+  for (let i = 0; i < 60; i++) spawnBuriedSpot();
 }
 
 function createSandPitVisual(x, z) {
@@ -1428,8 +1435,8 @@ function drawLiveMap() {
   ctx.clearRect(0, 0, w, h);
 
   if (state.phase === 'beach') {
-    const toX = (x) => ((x + 32) / 64) * w;
-    const toY = (z) => ((z + 18) / 48) * h;
+    const toX = (x) => ((x + 75) / 150) * w;
+    const toY = (z) => ((z + 18) / 98) * h;
 
     ctx.fillStyle = '#0369a1';
     ctx.fillRect(0, 0, w, toY(-2));

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { BOREHOLE_LAYERS } from './data.js';
 import { enableShadows, clonePBR, createItemModel, createDroneModel } from './models.js';
+import { decorateBeach } from './nature.js';
 
 // ------------------------------------------------------------
 // Kleine Hilfsfunktionen
@@ -200,21 +201,25 @@ function createTwilightEnvMap(renderer) {
 // ------------------------------------------------------------
 
 export function getBeachHeight(x, z) {
+  const ease = (a, b, v) => {
+    const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
   const slope = Math.max(-2.2, Math.min(2.6, (z + 2.5) * 0.085));
-  const backDune = z > 18 ? Math.pow((z - 18) * 0.14, 1.55) * 1.15 : 0;
-  const sideDune = Math.abs(x) > 20 ? Math.pow((Math.abs(x) - 20) * 0.16, 1.4) * 0.9 : 0;
+  const dunes = ease(17, 36, z) * (Math.sin(x * 0.085) * Math.cos(z * 0.07) * 1.1 + Math.sin(x * 0.17 + z * 0.11) * 0.45 + 0.5);
+  const edge = Math.max(0, z - 74) * 0.24 + Math.max(0, Math.abs(x) - 72) * 0.28 * ease(-3, 8, z);
   const ripple = Math.sin(x * 0.14) * Math.cos(z * 0.17) * 0.16 + Math.sin(x * 0.31 + z * 0.22) * 0.06;
 
   const flatKiosk = Math.max(0, 1 - Math.hypot(x - 10, z - 8.5) / 6.5);
   const flatSpawn = Math.max(0, 1 - Math.hypot(x, z - 9) / 7.5);
   const damp = 1 - Math.min(1, Math.max(flatKiosk, flatSpawn));
-  return slope + (backDune + sideDune + ripple) * damp;
+  return slope + edge + (dunes + ripple) * damp;
 }
 
 export function buildBeachWorld(textures) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x88c9f0);
-  scene.fog = new THREE.FogExp2(0xc7e6f5, 0.0085);
+  scene.fog = new THREE.FogExp2(0xc7e6f5, 0.0062);
 
   const rnd = seededRand(12345);
   const colliders = [];
@@ -228,29 +233,29 @@ export function buildBeachWorld(textures) {
   const sun = new THREE.DirectionalLight(0xfff1d6, 2.25);
   sun.position.set(-42, 34, -68);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.camera.near = 10;
-  sun.shadow.camera.far = 160;
-  sun.shadow.camera.left = -45;
-  sun.shadow.camera.right = 45;
-  sun.shadow.camera.top = 45;
-  sun.shadow.camera.bottom = -45;
+  sun.shadow.camera.far = 230;
+  sun.shadow.camera.left = -85;
+  sun.shadow.camera.right = 85;
+  sun.shadow.camera.top = 85;
+  sun.shadow.camera.bottom = -85;
   sun.shadow.bias = -0.0005;
   scene.add(sun);
 
   // --- Sand-Gelände ---
-  const sandGeo = new THREE.PlaneGeometry(140, 120, 72, 60);
+  const sandGeo = new THREE.PlaneGeometry(320, 240, 190, 150);
   sandGeo.rotateX(-Math.PI / 2);
   const posAttr = sandGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
-    const z = posAttr.getZ(i) - 4;
+    const z = posAttr.getZ(i) + 56;
     posAttr.setZ(i, z);
     posAttr.setY(i, getBeachHeight(x, z));
   }
   sandGeo.computeVertexNormals();
 
-  const sandPbr = textures && textures.sand ? clonePBR(textures.sand, 22, 18) : null;
+  const sandPbr = textures && textures.sand ? clonePBR(textures.sand, 50, 38) : null;
   const sandMat = new THREE.MeshStandardMaterial({
     color: sandPbr ? 0xfbf2dc : 0xe5cca0,
     map: sandPbr ? sandPbr.map : null,
@@ -264,7 +269,7 @@ export function buildBeachWorld(textures) {
   scene.add(sandMesh);
 
   // --- Animiertes Meer ---
-  const waterGeo = new THREE.PlaneGeometry(240, 130, 64, 38);
+  const waterGeo = new THREE.PlaneGeometry(420, 130, 110, 38);
   waterGeo.rotateX(-Math.PI / 2);
   const baseWaterY = new Float32Array(waterGeo.attributes.position.count);
   for (let i = 0; i < baseWaterY.length; i++) baseWaterY[i] = 0;
@@ -290,7 +295,7 @@ export function buildBeachWorld(textures) {
     opacity: 0.55,
     depthWrite: false,
   });
-  const foamStrip = new THREE.Mesh(new THREE.PlaneGeometry(110, 2.2), foamMat);
+  const foamStrip = new THREE.Mesh(new THREE.PlaneGeometry(320, 2.2), foamMat);
   foamStrip.rotation.x = -Math.PI / 2;
   foamStrip.position.set(0, 0.04, -2.1);
   scene.add(foamStrip);
@@ -471,54 +476,8 @@ export function buildBeachWorld(textures) {
     maxZ: kioskPos.z + 1.85,
   });
 
-  // --- Palmen mit leicht wiegenden Wedeln ---
-  const palmCrowns = [];
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5b3b, roughness: 0.92 });
-  const frondMat = new THREE.MeshStandardMaterial({ color: 0x2f8f46, roughness: 0.72, side: THREE.DoubleSide });
-  const palmSpots = [
-    [-16, 11], [-19, 17], [-6, 19], [4, 21], [17, 13],
-    [22, 18], [15, 22], [-24, 9], [24, 7], [-12, 23],
-  ];
-  for (const [px, pz] of palmSpots) {
-    const py = getBeachHeight(px, pz);
-    const palm = new THREE.Group();
-    palm.position.set(px, py, pz);
-    const h = 5.4 + rnd() * 2.2;
-    const lean = (rnd() - 0.5) * 0.22;
-
-    const segs = 5;
-    let cx = 0; let cy = 0;
-    for (let s = 0; s < segs; s++) {
-      const sh = h / segs;
-      const seg = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16 - s * 0.015, 0.22 - s * 0.015, sh + 0.12, 9),
-        trunkMat
-      );
-      seg.position.set(cx + lean * sh * 0.5, cy + sh * 0.5, 0);
-      seg.rotation.z = -lean * (0.6 + s * 0.18);
-      palm.add(seg);
-      cx += lean * sh;
-      cy += sh * 0.96;
-    }
-
-    const crown = new THREE.Group();
-    crown.position.set(cx, cy, 0);
-    for (let f = 0; f < 7; f++) {
-      const ang = (f / 7) * Math.PI * 2 + rnd() * 0.35;
-      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.75, 4), frondMat);
-      frond.scale.set(1, 1, 0.18);
-      frond.rotation.z = Math.PI * 0.48 + rnd() * 0.24;
-      frond.position.set(Math.cos(ang) * 1.15, -0.15, Math.sin(ang) * 1.15);
-      frond.rotation.y = -ang;
-      crown.add(frond);
-    }
-    palm.add(crown);
-    palm.rotation.y = rnd() * Math.PI * 2;
-    palmCrowns.push({ group: crown, phase: rnd() * Math.PI * 2 });
-    enableShadows(palm);
-    scene.add(palm);
-    colliders.push({ minX: px - 0.42, maxX: px + 0.42, minZ: pz - 0.42, maxZ: pz + 0.42 });
-  }
+  // --- Palmen, Gras, Muscheln, Schirme, Wrack ---
+  const updateNature = decorateBeach(scene, { rnd, getHeight: getBeachHeight, colliders });
 
   // --- Küstenfelsen & Treibholz ---
   const rockPbr = textures && textures.rock ? clonePBR(textures.rock, 1, 1) : null;
@@ -532,6 +491,7 @@ export function buildBeachWorld(textures) {
   const rockSpots = [
     [-22, 2, 1.8], [-26, 6, 2.3], [21, 1, 2.1], [27, 4, 2.5],
     [-14, 15, 1.1], [19, 17, 1.4], [-3, 24, 1.8], [8, 25, 2.0],
+    [-52, 3, 2.8], [-61, 24, 3.4], [58, 2, 3.1], [64, 40, 3.6], [-34, 48, 2.2], [27, 58, 2.6], [-8, 66, 3.0],
   ];
   for (const [rx, rz, sc] of rockSpots) {
     const m = new THREE.Mesh(new THREE.DodecahedronGeometry(sc, 1), rockMat);
@@ -543,31 +503,6 @@ export function buildBeachWorld(textures) {
     scene.add(m);
     colliders.push({ minX: rx - sc, maxX: rx + sc, minZ: rz - sc * 0.85, maxZ: rz + sc * 0.85 });
   }
-
-  // --- Instanzierte Dünengras-Büschel ---
-  const grassCount = 160;
-  const grassGeo = new THREE.ConeGeometry(0.14, 0.65, 5);
-  grassGeo.translate(0, 0.3, 0);
-  const grassMat = new THREE.MeshStandardMaterial({ color: 0x6ea04c, roughness: 0.85 });
-  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-  const dummy = new THREE.Object3D();
-  const cTmp = new THREE.Color();
-  for (let i = 0; i < grassCount; i++) {
-    const gx = (rnd() - 0.5) * 66;
-    const gz = 14 + rnd() * 20;
-    const gy = getBeachHeight(gx, gz);
-    dummy.position.set(gx, gy - 0.04, gz);
-    dummy.rotation.set((rnd() - 0.5) * 0.25, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.25);
-    const s = 0.7 + rnd() * 0.9;
-    dummy.scale.set(s, s * (0.8 + rnd() * 0.7), s);
-    dummy.updateMatrix();
-    grassInst.setMatrixAt(i, dummy.matrix);
-    cTmp.setHSL(0.24 + (rnd() - 0.5) * 0.04, 0.38, 0.36 + (rnd() - 0.5) * 0.12);
-    grassInst.setColorAt(i, cTmp);
-  }
-  grassInst.instanceMatrix.needsUpdate = true;
-  if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-  scene.add(grassInst);
 
   // --- Kreisende Möwen ---
   const gulls = [];
@@ -645,10 +580,7 @@ export function buildBeachWorld(textures) {
     buoy.rotation.z = Math.sin(elapsed * 1.4) * 0.12;
     buoyLight.material.emissiveIntensity = Math.sin(elapsed * 3.5) > 0.2 ? 2.2 : 0.35;
 
-    for (const p of palmCrowns) {
-      p.group.rotation.z = Math.sin(elapsed * 1.3 + p.phase) * 0.045;
-      p.group.rotation.x = Math.cos(elapsed * 0.95 + p.phase) * 0.03;
-    }
+    updateNature(elapsed);
 
     for (const g of gulls) {
       const a = elapsed * g.speed + g.phase;
@@ -687,8 +619,8 @@ export function buildBeachWorld(textures) {
     starterPos,
     starterPickup,
     kioskPos,
-    beachBounds: { minX: -26, maxX: 26, minZ: -1.2, maxZ: 22.5 },
-    playerBounds: { minX: -28, maxX: 28, minZ: -2.8, maxZ: 25 },
+    beachBounds: { minX: -62, maxX: 62, minZ: -1.2, maxZ: 68 },
+    playerBounds: { minX: -72, maxX: 72, minZ: -2.8, maxZ: 76 },
     colliders,
     getHeight: (x, z) => getSurface(x, z).y,
     getSurface,

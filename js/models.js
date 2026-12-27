@@ -3,6 +3,7 @@
 // ============================================================
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ITEMS } from './data.js';
 
 // ------------------------------------------------------------
@@ -197,11 +198,16 @@ export function enableShadows(object) {
 // ------------------------------------------------------------
 
 const matCache = new Map();
+let itemEnv = null;
+
+export function setItemEnvMap(texture) {
+  itemEnv = texture;
+}
 
 function mat(color, metalness = 0.5, roughness = 0.45, extra = {}) {
   const key = JSON.stringify([color, metalness, roughness, extra]);
   if (!matCache.has(key)) {
-    matCache.set(key, new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity: 1.2, ...extra }));
+    matCache.set(key, new THREE.MeshStandardMaterial({ color, metalness, roughness, envMap: itemEnv, envMapIntensity: 1.1, ...extra }));
   }
   return matCache.get(key);
 }
@@ -218,7 +224,8 @@ function add(parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz
   return m;
 }
 
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+// Abgerundete Kanten fangen Licht ein und wirken hochwertiger
+const box = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.18);
 const cyl = (rt, rb, h, seg = 24) => new THREE.CylinderGeometry(rt, rb, h, seg);
 const torus = (r, tube, seg = 32) => new THREE.TorusGeometry(r, tube, 12, seg);
 const sphere = (r, seg = 20) => new THREE.SphereGeometry(r, seg, seg);
@@ -234,11 +241,100 @@ function gear(parent, material, radius, thickness, teeth) {
   add(parent, cyl(radius * 0.18, radius * 0.18, thickness * 1.3), mat('#20252c', 0.7, 0.4));
 }
 
+// Unregelmäßiger Gesteinsbrocken (immer gleich geformt)
+function rockGeometry(radius, seed) {
+  const geo = new THREE.IcosahedronGeometry(radius, 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const n = Math.sin(x * 61 + seed) * Math.sin(y * 47 + seed * 2) * Math.sin(z * 53 + seed * 3);
+    const f = 1 + n * 0.38;
+    p.setXYZ(i, x * f, y * f * 0.72, z * f);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Erzbrocken: dunkles Gestein mit glänzenden Metallkristallen
+function ore(g, metal, stone, seed) {
+  add(g, rockGeometry(0.15, seed), mat(stone, 0.15, 0.85, { flatShading: true }));
+  const crystal = new THREE.OctahedronGeometry(0.05, 0);
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4 + seed;
+    const h = 1 - (i / 11) * 1.3;
+    const r = Math.sqrt(Math.max(0, 1 - h * h));
+    const c = add(g, crystal, metal, Math.cos(a) * r * 0.14, h * 0.105, Math.sin(a) * r * 0.14, a, a * 1.7, 0);
+    const s = 0.65 + ((i * 7 + seed) % 5) * 0.17;
+    c.scale.set(s * 0.8, s * 1.35, s * 0.8);
+  }
+}
+
+// Metalldetektor: Armstütze, Griff, Bedienteil, Gestänge und Suchspule
+function detector(g, pro) {
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.2 });
+  g.userData.ledMat = ledMat;
+  const black = mat('#16181d', 0.4, 0.55);
+  const rubber = mat('#0c0d10', 0.0, 0.95);
+  const accent = mat(pro ? '#f59e0b' : '#38bdf8', 0.5, 0.3);
+  const tube = mat(pro ? '#2a2e35' : '#c3ccd8', 0.9, 0.22);
+  const point = (x, y, z) => new THREE.Vector3(x, y, z);
+  const pipe = (points, radius, material, segments = 40) =>
+    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), segments, radius, 10, false), material);
+
+  // S-förmiges Gestänge
+  pipe([point(0, 0.02, 0.3), point(0, 0.03, 0.14), point(0, 0.12, 0.04), point(0, 0.11, -0.07), point(0, -0.01, -0.22), point(0, -0.16, -0.46)], 0.014, tube);
+  for (const [y, z] of [[-0.035, -0.26], [-0.09, -0.35]]) add(g, cyl(0.022, 0.022, 0.035, 14), accent, 0, y, z, -1.0);
+  // Schaumstoffgriff
+  pipe([point(0, 0.075, 0.09), point(0, 0.12, 0.04), point(0, 0.12, -0.02)], 0.027, rubber);
+  // Armstütze mit Gurt
+  add(g, new THREE.CylinderGeometry(0.062, 0.062, 0.09, 24, 1, true, -1.35, 2.7),
+    mat('#1d2027', 0.35, 0.6, { side: THREE.DoubleSide }), 0, 0.07, 0.29, Math.PI / 2, 0, 0);
+  add(g, box(0.075, 0.018, 0.11), rubber, 0, 0.025, 0.29);
+  add(g, torus(0.063, 0.007), accent, 0, 0.065, 0.29);
+  // Bedienteil mit Display und Tasten
+  add(g, box(0.12, 0.085, 0.1), black, 0, 0.16, -0.075, 0.35);
+  add(g, box(0.128, 0.014, 0.106), accent, 0, 0.118, -0.06, 0.35);
+  add(g, box(0.085, 0.05, 0.008), mat('#8fd4c0', 0.1, 0.2, { emissive: '#1f7a68', emissiveIntensity: 0.9 }), 0, 0.175, -0.022, 0.35);
+  for (let i = 0; i < 5; i++) add(g, box(0.008, 0.008 + i * 0.006, 0.004), black, -0.024 + i * 0.012, 0.165 + i * 0.003, -0.016, 0.35);
+  for (const x of [-0.035, 0, 0.035]) add(g, cyl(0.011, 0.011, 0.012, 12), accent, x, 0.133, -0.018, Math.PI / 2 + 0.35);
+  add(g, sphere(0.012, 12), ledMat, 0.04, 0.215, -0.08);
+  // Spiralkabel zur Spule
+  const wire = [];
+  for (let i = 0; i <= 90; i++) {
+    const t = i / 90;
+    const a = t * Math.PI * 16;
+    wire.push(point(Math.cos(a) * 0.022, 0.1 - t * 0.26 + Math.sin(a) * 0.022, -0.09 - t * 0.36));
+  }
+  pipe(wire, 0.0045, rubber, 220);
+  // Suchspule
+  const coil = new THREE.Group();
+  coil.position.set(0, -0.19, -0.52);
+  const size = pro ? 1.2 : 1;
+  coil.scale.set(size, 1, size * 1.18);
+  add(coil, torus(0.125, 0.02, 48), black, 0, 0, 0, Math.PI / 2);
+  add(coil, torus(0.125, 0.007, 48), accent, 0, 0.017, 0, Math.PI / 2);
+  add(coil, torus(0.062, 0.012, 32), black, 0, 0, 0, Math.PI / 2);
+  for (let i = 0; i < 3; i++) add(coil, box(0.25, 0.014, 0.018), black, 0, 0, 0, 0, (i / 3) * Math.PI + 0.25, 0);
+  add(coil, cyl(0.038, 0.038, 0.022), accent, 0, 0.008, 0);
+  for (const x of [-0.026, 0.026]) add(coil, box(0.012, 0.055, 0.035), black, x, 0.035, 0.03);
+  g.add(coil);
+}
+
 // ------------------------------------------------------------
 // Gegenstände
 // ------------------------------------------------------------
 
+const itemCache = new Map();
+
 export function createItemModel(id, textures) {
+  if (id.startsWith('detector') || ITEMS[id]?.placeable) return buildItemModel(id, textures);
+  if (!itemCache.has(id)) itemCache.set(id, buildItemModel(id, textures));
+  return itemCache.get(id).clone(true);
+}
+
+function buildItemModel(id, textures) {
   const def = ITEMS[id] || {};
   if (def.placeable) {
     const small = new THREE.Group();
@@ -255,18 +351,9 @@ export function createItemModel(id, textures) {
 
   switch (id) {
     case 'detector_basic':
-    case 'detector_pro': {
-      const ledMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.2 });
-      g.userData.ledMat = ledMat;
-      add(g, cyl(0.016, 0.016, 0.62, 12), steel, 0, -0.04, -0.2, -1.15);
-      add(g, cyl(0.028, 0.028, 0.16, 12), dark, 0, 0.07, 0.05, -1.15);
-      add(g, box(0.11, 0.09, 0.1), main, 0, 0.11, -0.02);
-      add(g, sphere(0.022, 12), ledMat, 0, 0.165, -0.02);
-      add(g, torus(0.13, 0.022), main, 0, -0.17, -0.49, Math.PI / 2);
-      add(g, torus(0.075, 0.01), dark, 0, -0.17, -0.49, Math.PI / 2);
-      add(g, box(0.25, 0.012, 0.025), dark, 0, -0.17, -0.49);
+    case 'detector_pro':
+      detector(g, id === 'detector_pro');
       break;
-    }
     case 'shiny_relic':
       add(g, new THREE.OctahedronGeometry(0.15, 0), main, 0, 0.03, 0);
       add(g, torus(0.21, 0.022), main, 0, 0.03, 0, Math.PI / 2.4);
@@ -298,31 +385,27 @@ export function createItemModel(id, textures) {
       add(g, torus(0.2, 0.016), main, 0, 0, 0, Math.PI / 2);
       break;
     case 'eisen':
-      add(g, box(0.3, 0.07, 0.11), main, 0, 0, 0, 0, 0.3, 0.1);
-      add(g, box(0.07, 0.2, 0.09), main, -0.09, 0.07, 0.03, 0.2, 0, -0.4);
-      add(g, cyl(0.035, 0.035, 0.28, 10), mat('#8b5a3c', 0.7, 0.7), 0.04, 0.06, -0.04, 0, 0.4, 1.3);
-      add(g, torus(0.07, 0.024, 6), main, 0.1, 0.02, 0.09, 1.2);
+      ore(g, mat('#a7adb8', 0.95, 0.35), '#5a3a2c', 1);
+      add(g, torus(0.055, 0.018, 6), mat('#8b5a3c', 0.8, 0.6), 0.14, -0.06, 0.09, 1.2);
       break;
     case 'alu':
-      add(g, box(0.4, 0.03, 0.13), main, 0, -0.05, 0);
-      add(g, box(0.4, 0.1, 0.025), main);
-      add(g, box(0.4, 0.03, 0.13), main, 0, 0.05, 0);
+      ore(g, mat('#eef4fb', 0.95, 0.18), '#7d8288', 2);
       break;
     case 'kupfer':
-      add(g, cyl(0.07, 0.07, 0.26), dark);
-      for (let i = -4; i <= 4; i++) add(g, torus(0.11, 0.015), main, 0, i * 0.025, 0, Math.PI / 2);
-      add(g, cyl(0.15, 0.15, 0.02), dark, 0, 0.135, 0);
-      add(g, cyl(0.15, 0.15, 0.02), dark, 0, -0.135, 0);
+      ore(g, mat('#e8833f', 1.0, 0.2, { emissive: '#4a1d05', emissiveIntensity: 0.6 }), '#3f4a45', 3);
+      for (let i = 0; i < 4; i++) add(g, torus(0.05, 0.009), mat('#d9743a', 0.95, 0.25), 0.15, -0.07 + i * 0.018, 0.08, Math.PI / 2);
       break;
     case 'messing':
-      add(g, cyl(0.07, 0.07, 0.34), main, 0, 0, 0, 0, 0, Math.PI / 2);
-      for (const x of [-0.15, 0.15]) add(g, cyl(0.1, 0.1, 0.05, 6), main, x, 0, 0, 0, 0, Math.PI / 2);
-      add(g, sphere(0.1), main);
-      add(g, cyl(0.02, 0.02, 0.12), steel, 0, 0.13, 0);
-      add(g, torus(0.08, 0.014), mat('#dc2626', 0.5, 0.45), 0, 0.2, 0, Math.PI / 2);
+      ore(g, mat('#f2c14e', 1.0, 0.22, { emissive: '#3d2a00', emissiveIntensity: 0.6 }), '#4b4034', 4);
       break;
     case 'titan_gear':
-      gear(g, main, 0.17, 0.07, 14);
+      ore(g, mat('#b9c8e6', 1.0, 0.12, { emissive: '#1e2a55', emissiveIntensity: 0.8 }), '#2b2f3a', 5);
+      {
+        const top = new THREE.Group();
+        gear(top, main, 0.09, 0.035, 12);
+        top.position.y = 0.15;
+        g.add(top);
+      }
       break;
     case 'gold_cpu':
       add(g, box(0.3, 0.035, 0.3), mat('#166534', 0.4, 0.5));
