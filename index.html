@@ -69,6 +69,14 @@
       <div class="bar-track"><div id="dig-fill"></div></div>
     </div>
 
+    <!-- Links: Chat (Enter), hier auch den Geheimcode eingeben -->
+    <div id="chat">
+      <div id="friend-badge"></div>
+      <div id="chat-log"></div>
+      <div id="chat-hint">[Enter] Chat · [F] Freunde</div>
+      <input id="chat-input" type="text" maxlength="200" autocomplete="off" placeholder="Nachricht … (Enter sendet, Esc schließt)">
+    </div>
+
     <!-- Unten: 10-Slot-Hotbar -->
     <div id="hotbar"></div>
   </div>
@@ -90,6 +98,7 @@
       </p>
       <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
         <button id="btn-start-play" class="btn-primary">Abenteuer am Strand starten</button>
+        <button id="btn-start-friends" class="close-btn">Mit Freunden spielen</button>
         <button id="btn-start-reset" class="close-btn" style="display:none;">Neues Spiel starten</button>
       </div>
     </div>
@@ -126,6 +135,7 @@
       </div>
       <div id="panel-controls" style="display:none;">
         <div class="settings-row">
+          <button id="btn-friends" class="tab-btn">Mit Freunden spielen</button>
           <button id="set-sound" class="tab-btn">Ton: an</button>
           <button id="set-bloom" class="tab-btn">Leuchteffekt: an</button>
           <label>Maus-Tempo <input id="set-sens" type="range" min="0.4" max="2" step="0.1" value="1"></label>
@@ -139,6 +149,8 @@
           <div class="key-row"><kbd>Rechtsklick</kbd><span>Maschine abbauen</span></div>
           <div class="key-row"><kbd>R</kbd><span>Maschine drehen</span></div>
           <div class="key-row"><kbd>1 – 0 / Mausrad</kbd><span>Gegenstand wählen</span></div>
+          <div class="key-row"><kbd>Enter</kbd><span>Chat schreiben</span></div>
+          <div class="key-row"><kbd>F</kbd><span>Mit Freunden spielen</span></div>
           <div class="key-row"><kbd>Tab / I</kbd><span>Inventar</span></div>
           <div class="key-row"><kbd>M</kbd><span>Karte und Steuerung</span></div>
           <div class="key-row"><kbd>N</kbd><span>Ton an/aus</span></div>
@@ -191,6 +203,34 @@
       <p id="bench-drone-count" style="color:#38bdf8; font-weight:700; margin-bottom:12px;">Aktive Lieferdrohnen: 0</p>
       <div id="bench-recipe" class="shop-grid" style="margin-bottom:16px;"></div>
       <button id="btn-craft-drone" class="btn-primary">Lieferdrohne zusammenbauen</button>
+    </div>
+  </div>
+
+  <!-- Mit Freunden spielen (steht zuletzt, damit es über dem Startfenster liegt) -->
+  <div id="friends-modal" class="modal-backdrop">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2>Mit Freunden spielen</h2>
+        <button id="friends-close" class="close-btn">Zum Spiel</button>
+      </div>
+      <p class="muted">Ihr seht euch am selben Strand und könnt chatten. Jeder behält sein eigenes Geld und seinen eigenen Spielstand. Die Verbindung läuft direkt zwischen euren Browsern, dabei sehen Mitspieler technisch deine IP-Adresse. Gib den Code nur Freunden.</p>
+      <div id="friend-offline">
+        <label class="friend-row">Dein Name <input id="friend-name" type="text" maxlength="16"></label>
+        <div class="friend-row"><button id="friend-host" class="btn-primary">Raum erstellen</button></div>
+        <div class="friend-row">
+          <input id="friend-code" type="text" maxlength="6" placeholder="Raumcode" autocomplete="off">
+          <button id="friend-join" class="btn-primary">Beitreten</button>
+        </div>
+      </div>
+      <div id="friend-online" style="display:none;">
+        <p>Raumcode: <b id="friend-room"></b></p>
+        <p class="muted">Dabei: <span id="friend-list"></span></p>
+        <div class="friend-row">
+          <button id="friend-copy" class="btn-primary">Einladungslink kopieren</button>
+          <button id="friend-leave" class="close-btn danger">Raum verlassen</button>
+        </div>
+      </div>
+      <p id="friend-status" class="muted"></p>
     </div>
   </div>
 

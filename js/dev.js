@@ -2,8 +2,8 @@
 // ENTWICKLER-TESTCODE – nur zum Testen!
 // Vor der Veröffentlichung DEV_MODE auf false setzen.
 //
-// Im Spiel "toplux" tippen: alles wird freigeschaltet.
-// Nochmal "toplux" tippen: alter Spielstand kommt zurück.
+// Im Spiel den Chat mit [Enter] öffnen und "toplux" senden: alles wird freigeschaltet.
+// Nochmal "toplux" senden: alter Spielstand kommt zurück.
 // ------------------------------------------------------------
 
 const DEV_MODE = true;
@@ -11,7 +11,6 @@ const DEV_CODE = 'toplux'; // enthält bewusst keine Steuerungstasten
 
 export function setupDevMode({ saveKey, unlockAll, saveGame, showToast }) {
   const backupKey = `${saveKey}_dev_backup`;
-  let typed = '';
   let restoring = false;
 
   function toggle() {
@@ -24,7 +23,7 @@ export function setupDevMode({ saveKey, unlockAll, saveGame, showToast }) {
         localStorage.setItem(backupKey, current);
         unlockAll();
         saveGame();
-        showToast('Testmodus an: alles freigeschaltet. Reisen über [M].', 'ok');
+        showToast('Testmodus an: alles freigeschaltet.', 'ok');
       } else {
         restoring = true; // verhindert, dass der Teststand zurückgeschrieben wird
         localStorage.setItem(saveKey, backup);
@@ -36,18 +35,15 @@ export function setupDevMode({ saveKey, unlockAll, saveGame, showToast }) {
     }
   }
 
-  if (DEV_MODE) {
-    window.addEventListener('keydown', (e) => {
-      if (e.repeat || e.key.length !== 1) return;
-      typed = (typed + e.key.toLowerCase()).slice(-DEV_CODE.length);
-      if (typed === DEV_CODE) {
-        typed = '';
-        toggle();
-      }
-    });
+  // Gibt true zurück, wenn der Chat-Text der Geheimcode war
+  function tryCode(text) {
+    if (!DEV_MODE || text.trim().toLowerCase() !== DEV_CODE) return false;
+    toggle();
+    return true;
   }
 
   return {
+    tryCode,
     isRestoring: () => restoring,
     clearBackup: () => localStorage.removeItem(backupKey),
   };

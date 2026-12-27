@@ -8,7 +8,7 @@ import { createItemModel, enableShadows } from './models.js';
 
 const std = (color, roughness = 0.7) => new THREE.MeshStandardMaterial({ color, roughness });
 
-function createPerson(seed) {
+export function createPerson(seed) {
   const g = new THREE.Group();
   const skin = std([0xf1c7a3, 0xd9a06f, 0xa86b45, 0xf5d5b8][seed % 4]);
   const shirt = std([0xef4444, 0x0ea5e9, 0x22c55e, 0xf59e0b, 0x8b5cf6, 0xec4899][seed % 6]);

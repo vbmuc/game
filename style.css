@@ -559,3 +559,23 @@ kbd { min-width: 112px; text-align: center; padding: 4px 8px; border-radius: 7px
 .office-row { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 8px; }
 #office-status { font-size: 14px; margin-bottom: 8px; }
 .muted { color: var(--muted); font-size: 13px; }
+
+/* Chat und Freunde */
+#chat { position: absolute; left: 16px; top: 88px; width: 320px; max-width: 40vw; font-size: 13px; }
+#friend-badge { font-weight: 800; color: #fde047; text-shadow: 0 1px 3px #000; margin-bottom: 4px; }
+#chat-log { max-height: 220px; overflow: hidden; }
+.chat-line { background: rgba(15, 23, 42, 0.72); color: #f8fafc; border-radius: 8px; padding: 4px 9px; margin-bottom: 3px; overflow-wrap: anywhere; transition: opacity 0.6s; }
+.chat-line.system { color: #7dd3fc; }
+.chat-line.old { opacity: 0; }
+#chat.typing { pointer-events: auto; }
+#chat.typing #chat-log { overflow-y: auto; }
+#chat.typing .chat-line.old { opacity: 1; }
+#chat-hint { font-size: 11px; color: #fff; opacity: 0.75; text-shadow: 0 1px 3px #000; }
+#chat.typing #chat-hint { display: none; }
+#chat-input { display: none; width: 100%; margin-top: 4px; }
+#chat.typing #chat-input { display: block; }
+#chat-input, #friend-name, #friend-code { padding: 9px 11px; border-radius: 9px; border: 1px solid var(--border); background: #111827; color: var(--text); font: inherit; }
+#friend-code { text-transform: uppercase; letter-spacing: 3px; width: 160px; }
+#friends-modal .modal-panel { max-width: 520px; }
+#friends-modal p { margin-bottom: 12px; }
+.friend-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }

@@ -31,6 +31,7 @@ import {
 
 import { audio } from './audio.js';
 import { setupDevMode } from './dev.js';
+import { setupFriends } from './friends.js';
 import { createHelperCrew } from './people.js';
 import { WH } from './warehouse.js';
 import { UPGRADES, CARRY_CATEGORIES, BEACH_FINDS as FIND_LIST, HELPER_NAMES, HELPER_ZONES, HELPER_LIMIT_BEACH, HELPER_LIMIT_WAREHOUSE } from './data.js';
@@ -1534,6 +1535,7 @@ function openModal(name) {
     renderOfficeModal();
     document.getElementById('office-modal').classList.add('open');
   }
+  if (name === 'friends') document.getElementById('friends-modal').classList.add('open');
   if (name === 'bench') {
     renderWorkbenchModal();
     el.benchModal.classList.add('open');
@@ -1542,6 +1544,7 @@ function openModal(name) {
 
 function closeAllModals(silent = false) {
   activeModal = null;
+  document.getElementById('friends-modal').classList.remove('open');
   el.startModal.classList.remove('open');
   el.invModal.classList.remove('open');
   el.menuModal.classList.remove('open');
@@ -1977,6 +1980,7 @@ function drawLiveMap() {
   spot(office.chestPos, '', '#facc15');
 
   for (const entry of state.stuck) mapDot(ctx, toX(entry.x), toY(entry.z), 4, '#dc2626');
+  for (const p of friends.positions()) mapDot(ctx, toX(p.x), toY(p.z), 5, '#2563eb');
   for (const pos of helperCrew.positions()) mapDot(ctx, toX(pos.x), toY(pos.z), 5, '#8b5cf6');
   if (!state.flags.foundStarter) spot(beachWorld.starterPos, 'Glitzernder Fund', '#facc15', -18);
   drawPlayerMarker(ctx, toX(player.pos.x), toY(player.pos.z));
@@ -2440,6 +2444,18 @@ window.addEventListener('wheel', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  // Beim Tippen in Chat- und Namensfeldern keine Spielsteuerung
+  if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+  if (e.code === 'Enter' && activeModal === null) {
+    e.preventDefault();
+    friends.startTyping();
+    return;
+  }
+  if (e.code === 'KeyF' && !e.repeat) {
+    if (activeModal === 'friends') closeAllModals();
+    else if (activeModal === null) openModal('friends');
+    return;
+  }
   keys.add(e.code);
 
   if (e.code === 'Escape' && activeModal !== null && activeModal !== 'start') {
@@ -2598,6 +2614,28 @@ function unlockAllForTesting() {
 }
 
 const devMode = setupDevMode({ saveKey: SAVE_KEY, unlockAll: unlockAllForTesting, saveGame, showToast });
+const friends = setupFriends({
+  scene: world,
+  getLocalPos: () => ({
+    x: player.pos.x,
+    y: beachWorld.getHeight(player.pos.x, player.pos.z),
+    z: player.pos.z,
+    yaw: player.yaw,
+    dig: !!digging,
+  }),
+  onCommand: (text) => devMode.tryCode(text),
+  openPanel: () => openModal('friends'),
+  openChat: () => {
+    keys.clear();
+    activeModal = 'chat';
+  },
+  closeChat: () => {
+    if (activeModal === 'chat') activeModal = null;
+  },
+});
+document.getElementById('friends-close').addEventListener('click', () => closeAllModals());
+document.getElementById('btn-friends').addEventListener('click', () => openModal('friends'));
+document.getElementById('btn-start-friends').addEventListener('click', () => openModal('friends'));
 
 // ------------------------------------------------------------
 // Initialisierung & Haupt-Game-Loop
@@ -2697,6 +2735,7 @@ function animate() {
   }
 
   updateInteractionPrompt(dt);
+  friends.update(dt, elapsed);
 
   if (activeModal === 'menu' && activeMenuTab === 'map') {
     drawLiveMap();
