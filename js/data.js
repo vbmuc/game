@@ -117,7 +117,7 @@ export const ITEMS = {
     metalness: 0.86,
     roughness: 0.32,
     stackable: true,
-    desc: 'Leichtes, gebürstetes Aluminium. Ideal zum Verkaufen oder für Aufträge.',
+    desc: 'Leichtes, gebürstetes Aluminium. Zwei Stück ergeben im Schmelzofen einen Barren.',
   },
   kupfer: {
     id: 'kupfer',
@@ -129,7 +129,7 @@ export const ITEMS = {
     metalness: 0.9,
     roughness: 0.28,
     stackable: true,
-    desc: 'Wertvolle gewickelte Kupferspule. Der Optische Sortierer erkennt sie sofort.',
+    desc: 'Wertvolle gewickelte Kupferspule. Zwei Stück ergeben im Schmelzofen einen Barren.',
   },
   messing: {
     id: 'messing',
@@ -142,6 +142,28 @@ export const ITEMS = {
     roughness: 0.3,
     stackable: true,
     desc: 'Schweres Hydraulik-Ventil aus Messing. Hoher Schrottwert.',
+  },
+
+  // --- Barren aus dem Schmelzofen ---
+  barren_eisen: {
+    id: 'barren_eisen', name: 'Eisenbarren', shortName: 'Eisenbarren', category: 'scrap', value: 31,
+    color: '#8b95a3', metalness: 0.9, roughness: 0.35, stackable: true,
+    desc: 'Aus zwei Eisenteilen geschmolzen. Bringt deutlich mehr als der Schrott.',
+  },
+  barren_alu: {
+    id: 'barren_alu', name: 'Alubarren', shortName: 'Alubarren', category: 'scrap', value: 47,
+    color: '#e2e8f0', metalness: 0.92, roughness: 0.22, stackable: true,
+    desc: 'Aus zwei Alu-Profilen geschmolzen. Bringt deutlich mehr als der Schrott.',
+  },
+  barren_kupfer: {
+    id: 'barren_kupfer', name: 'Kupferbarren', shortName: 'Kupferbarren', category: 'scrap', value: 84,
+    color: '#d9743a', metalness: 0.95, roughness: 0.22, stackable: true,
+    desc: 'Aus zwei Kupfer-Spulen geschmolzen. Bringt deutlich mehr als der Schrott.',
+  },
+  barren_messing: {
+    id: 'barren_messing', name: 'Messingbarren', shortName: 'Messingbarren', category: 'scrap', value: 104,
+    color: '#eab84a', metalness: 0.95, roughness: 0.2, stackable: true,
+    desc: 'Aus zwei Messing-Ventilen geschmolzen. Bringt deutlich mehr als der Schrott.',
   },
 
   // --- Tiefe / seltene Bohr-Schätze ---
@@ -264,7 +286,7 @@ export const ITEMS = {
     color: '#f59e0b',
     stackable: true,
     placeable: true,
-    desc: 'Direkt am Rand des Bohrlochs platzieren: Bohrt tiefer durch die Erdschichten und legt neuen Schrott frei.',
+    desc: 'Nah ans Bohrloch stellen: bohrt von selbst weiter und legt neuen Schrott frei.',
   },
   extractor: {
     id: 'extractor',
@@ -275,7 +297,7 @@ export const ITEMS = {
     color: '#eab308',
     stackable: true,
     placeable: true,
-    desc: 'Zieht ausgebohrte Teile automatisch aus dem Bohrloch und legt sie vorne auf ein Förderband.',
+    desc: 'Holt Teile aus dem Bohrloch und legt sie vorne ab. Passt auf die grünen Felder am Loch und dreht sich selbst richtig.',
   },
   conveyor: {
     id: 'conveyor',
@@ -286,7 +308,29 @@ export const ITEMS = {
     color: '#475569',
     stackable: true,
     placeable: true,
-    desc: 'Transportiert Schrottteile automatisch in Pfeilrichtung. Mit [R] vor dem Platzieren drehen.',
+    desc: 'Linke Maustaste halten und ziehen: Die Bänder legen sich in Zugrichtung, Kurven entstehen von selbst.',
+  },
+  splitter: {
+    id: 'splitter',
+    name: 'Verteiler',
+    shortName: 'Verteiler',
+    category: 'machine',
+    value: 0,
+    color: '#a78bfa',
+    stackable: true,
+    placeable: true,
+    desc: 'Verteilt ankommende Teile abwechselnd nach vorne, links und rechts. Volle Ausgänge werden übersprungen.',
+  },
+  smelter: {
+    id: 'smelter',
+    name: 'Schmelzofen',
+    shortName: 'Ofen',
+    category: 'machine',
+    value: 0,
+    color: '#f97316',
+    stackable: true,
+    placeable: true,
+    desc: 'Macht aus 2 gleichen Metallen (Eisen, Alu, Kupfer, Messing) einen wertvollen Barren. Alles andere läuft durch.',
   },
   magnet_sorter: {
     id: 'magnet_sorter',
@@ -297,7 +341,7 @@ export const ITEMS = {
     color: '#ef4444',
     stackable: true,
     placeable: true,
-    desc: 'Trennt Eisen automatisch zur Seite ab und lässt alle anderen Metalle geradeaus weiterlaufen.',
+    desc: 'Schickt Eisen zum Seitenausgang, alles andere läuft geradeaus weiter.',
   },
   optical_sorter: {
     id: 'optical_sorter',
@@ -308,7 +352,7 @@ export const ITEMS = {
     color: '#38bdf8',
     stackable: true,
     placeable: true,
-    desc: 'Erkennt per Laser Kupfer, Platinen & Edelteile und leitet sie sauber zur Seite ab.',
+    desc: 'Du wählst mit [E] ein Teil aus. Es geht zum Seitenausgang, alles andere läuft geradeaus weiter.',
   },
   shipper: {
     id: 'shipper',
@@ -319,9 +363,24 @@ export const ITEMS = {
     color: '#22c55e',
     stackable: true,
     placeable: true,
-    desc: 'Alles, was über das Förderband hier hineinläuft, wird sofort automatisch verkauft (+10 % Bonus).',
+    desc: 'Verkauft alles, was hineinläuft: +10 % Bonus, in der Großen Halle +50 %.',
   },
 };
+
+// Schmelzofen: 2 gleiche Teile ergeben 1 Barren
+export const SMELT_RECIPES = {
+  eisen: 'barren_eisen',
+  alu: 'barren_alu',
+  kupfer: 'barren_kupfer',
+  messing: 'barren_messing',
+};
+
+// Auswahl für den Optischen Sortierer
+export const SORTABLE_ITEMS = [
+  'eisen', 'alu', 'kupfer', 'messing', 'titan_gear', 'gold_cpu', 'ruby_lens',
+  'platine', 'elektromotor', 'akkuzelle', 'alu_rahmen',
+  'barren_eisen', 'barren_alu', 'barren_kupfer', 'barren_messing',
+];
 
 // Wahrscheinlichkeits-Pool für Funde am Strand
 // tier = welche Schaufel-Stufe man braucht, um den Fund mitzunehmen
@@ -383,9 +442,9 @@ export const UPGRADES = {
   chest: {
     title: 'Helfer-Kiste',
     levels: [
-      { name: 'Eimer', price: 0, value: 20, info: 'Fasst 20 Funde deiner Helfer' },
-      { name: 'Holzkiste', price: 200, value: 60, info: 'Fasst 60 Funde' },
-      { name: 'Container', price: 800, value: 200, info: 'Fasst 200 Funde' },
+      { name: 'Eimer', price: 0, value: 40, info: 'Fasst 40 Funde deiner Helfer' },
+      { name: 'Holzkiste', price: 200, value: 120, info: 'Fasst 120 Funde' },
+      { name: 'Container', price: 800, value: 400, info: 'Fasst 400 Funde' },
     ],
   },
 };
@@ -393,10 +452,11 @@ export const UPGRADES = {
 // Helfer
 export const HELPER_NAMES = ['Mara', 'Jonas', 'Aylin', 'Ben', 'Sofia', 'Luca', 'Emil', 'Nia', 'Kaya', 'Tom', 'Lina', 'Marco', 'Fatma', 'Paul'];
 
+// luck = bessere Funde, extra = Chance auf einen weiteren Fund im selben Loch
 export const HELPER_ZONES = {
-  near: { name: 'Am Kiosk', info: 'Kurze Wege, kleine Funde', minX: -6, maxX: 22, minZ: 13, maxZ: 23, luck: 0 },
-  west: { name: 'Weststrand', info: 'Mehr Perlen und Kompasse', minX: -52, maxX: -20, minZ: 3, maxZ: 22, luck: 0.5 },
-  wreck: { name: 'Wrack-Bucht', info: 'Wertvollste Funde, langer Weg', minX: 26, maxX: 56, minZ: 3, maxZ: 17, luck: 1 },
+  near: { name: 'Am Kiosk', info: 'Kurze Wege, kleine Funde', minX: -6, maxX: 22, minZ: 13, maxZ: 23, luck: 0, extra: 0 },
+  west: { name: 'Weststrand', info: 'Mehr Perlen und Kompasse', minX: -52, maxX: -20, minZ: 3, maxZ: 22, luck: 0.5, extra: 0.2 },
+  wreck: { name: 'Wrack-Bucht', info: 'Weiter Weg, aber oft mehrere Funde', minX: 26, maxX: 56, minZ: 3, maxZ: 17, luck: 1, extra: 0.6 },
 };
 
 export const HELPER_LIMIT_BEACH = 2;
@@ -520,9 +580,10 @@ export const SHOP_CATALOG = {
       needs: 'conveyor',
       itemId: 'conveyor',
       name: 'Förderband',
-      price: 35,
+      price: 100,
+      count: 5,
       type: 'machine',
-      desc: 'Transportiert Teile flüssig durch deine Halle. Mit [R] drehbar.',
+      desc: 'Linke Maustaste halten und ziehen legt eine ganze Strecke samt Kurven.',
     },
     {
       id: 'buy_extractor',
@@ -531,7 +592,7 @@ export const SHOP_CATALOG = {
       name: 'Greifarm-Extraktor',
       price: 120,
       type: 'machine',
-      desc: 'Zieht ausgebohrte Schrottteile automatisch aus dem Erdloch nach vorne.',
+      desc: 'Holt etwa alle 2 Sekunden ein Teil aus dem Loch und legt es vorne ab.',
     },
     {
       id: 'buy_drill_rig',
@@ -540,7 +601,7 @@ export const SHOP_CATALOG = {
       name: 'Schrott-Bohranlage',
       price: 165,
       type: 'machine',
-      desc: 'Zusätzlicher Bohrer für das Erdloch: beschleunigt das Bohren & Freilegen.',
+      desc: 'Bohrt automatisch weiter, damit das Loch nicht leer läuft.',
     },
     {
       id: 'buy_magnet',
@@ -549,7 +610,7 @@ export const SHOP_CATALOG = {
       name: 'Magnetabscheider',
       price: 110,
       type: 'machine',
-      desc: 'Sortiert Eisenteile automatisch seitlich vom Band.',
+      desc: 'Eisen geht zur Seite, der Rest läuft geradeaus.',
     },
     {
       id: 'buy_optical',
@@ -558,7 +619,7 @@ export const SHOP_CATALOG = {
       name: 'Optischer Sortierer',
       price: 195,
       type: 'machine',
-      desc: 'Sortiert Kupfer, Platinen & Edelteile per Laserstrahl aus.',
+      desc: 'Schickt ein Teil deiner Wahl zur Seite. Auswahl mit [E] an der Maschine.',
     },
     {
       id: 'buy_shipper',
@@ -568,6 +629,24 @@ export const SHOP_CATALOG = {
       price: 140,
       type: 'machine',
       desc: 'Verkauft ankommende Teile automatisch mit +10 % Bonus.',
+    },
+    {
+      id: 'buy_splitter',
+      needs: 'auto_ship',
+      itemId: 'splitter',
+      name: 'Verteiler',
+      price: 80,
+      type: 'machine',
+      desc: 'Teilt ein Band abwechselnd auf bis zu drei Bänder auf.',
+    },
+    {
+      id: 'buy_smelter',
+      needs: 'deep_drill',
+      itemId: 'smelter',
+      name: 'Schmelzofen',
+      price: 340,
+      type: 'machine',
+      desc: '2 gleiche Metalle ergeben 1 Barren mit rund 2,6-fachem Wert.',
     },
     {
       id: 'buy_deep_drill',
@@ -626,9 +705,9 @@ export const STORY_STEPS = [
   { id: 'buy_factory', title: 'Kapitel 4 · Großer Traum', text: 'Spare 2.500 € und kaufe das Warehouse an der Strandstraße.', target: 'gate', progress: (s) => [s.money, 2500], done: (s) => s.flags.factoryUnlocked },
   { id: 'drill', title: 'Kapitel 4 · Das Warehouse', text: 'Starte den Bohrer am Terminal neben dem Schacht mit [E].', target: 'terminal', done: (s) => s.flags.hasDrilledOnce },
   { id: 'hand_loot', title: 'Kapitel 4 · Handarbeit', text: 'Zieh Schrott aus dem Schacht und verkaufe 5 Teile an der Versandkiste.', target: 'crate', progress: (s) => [s.stats.handSold, 5], done: (s) => s.stats.handSold >= 5 },
-  { id: 'extractor', title: 'Kapitel 5 · Greifarm', text: 'Kaufe an der Technik-Theke einen Greifarm und stell ihn an den Schacht. Vorderseite weg vom Loch, [R] dreht.', target: 'shop', done: (s) => s.flags.placedExtractor },
-  { id: 'conveyor', title: 'Kapitel 5 · Förderband', text: 'Stell ein Förderband direkt vor den Greifarm.', target: 'shop', done: (s) => s.flags.placedConveyor },
-  { id: 'shipper', title: 'Kapitel 5 · Automatisch verkaufen', text: 'Stell eine Versandstation ans Ende deines Bandes.', target: 'shop', done: (s) => s.flags.placedShipper },
+  { id: 'extractor', title: 'Kapitel 5 · Greifarm', text: 'Kaufe an der Technik-Theke einen Greifarm und stell ihn auf ein grünes Feld am Schacht. Er dreht sich selbst richtig.', target: 'shop', done: (s) => s.flags.placedExtractor },
+  { id: 'conveyor', title: 'Kapitel 5 · Förderband', text: 'Kaufe Förderbänder, starte vor dem Greifarm und zieh mit gehaltener linker Maustaste eine Strecke.', target: 'shop', done: (s) => s.flags.placedConveyor },
+  { id: 'shipper', title: 'Kapitel 5 · Automatisch verkaufen', text: 'Stell eine Versandstation ans Ende deines Bandes. Der grüne Pfeil des Bandes muss hineinzeigen.', target: 'shop', done: (s) => s.flags.placedShipper },
   { id: 'auto_ship', title: 'Kapitel 5 · Es läuft!', text: 'Lass 10 Teile automatisch verkaufen. Bohre nach, wenn der Schacht leer ist.', target: 'terminal', progress: (s) => [s.stats.autoShipped, 10], done: (s) => s.stats.autoShipped >= 10 },
   { id: 'deep_drill', title: 'Kapitel 6 · Tiefer', text: 'Kaufe den Tiefen-Bohrkopf (260 €).', target: 'shop', done: (s) => s.borehole.drillTier >= 2 },
   { id: 'big_hall', title: 'Kapitel 6 · Expansion', text: 'Öffne die Große Halle (4.000 €). Dort gibt es 50 % mehr beim automatischen Verkauf.', target: 'shop', progress: (s) => [s.money, 4000], done: (s) => s.flags.bigHallUnlocked },
@@ -726,7 +805,12 @@ export function getItemIcon(id) {
     conveyor: `<svg viewBox="0 0 64 64"><rect x="6" y="24" width="52" height="16" rx="8" fill="#334155" stroke="#94a3b8" stroke-width="2.5"/><circle cx="16" cy="32" r="4" fill="#cbd5e1"/><circle cx="32" cy="32" r="4" fill="#cbd5e1"/><circle cx="48" cy="32" r="4" fill="#cbd5e1"/><polygon points="26,14 38,14 32,8" fill="#f59e0b" transform="rotate(90 32 14)"/></svg>`,
     magnet_sorter: `<svg viewBox="0 0 64 64"><path d="M16 14 V38 A16 16 0 0 0 48 38 V14" fill="none" stroke="#ef4444" stroke-width="10"/><rect x="11" y="10" width="10" height="8" fill="#e2e8f0"/><rect x="43" y="10" width="10" height="8" fill="#e2e8f0"/></svg>`,
     optical_sorter: `<svg viewBox="0 0 64 64"><rect x="12" y="16" width="40" height="32" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="#0ea5e9"/><line x1="8" y1="32" x2="56" y2="32" stroke="#67e8f9" stroke-width="2.5" stroke-dasharray="4 3"/></svg>`,
+    splitter: `<svg viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="6" fill="#4c1d95" stroke="#a78bfa" stroke-width="3"/><path d="M32 50V18M32 34H16M32 34H48" stroke="#4ade80" stroke-width="5" fill="none"/><path d="M26 22l6-8 6 8zM20 28l-8 6 8 6zM44 28l8 6-8 6z" fill="#4ade80"/></svg>`,
+    smelter: `<svg viewBox="0 0 64 64"><path d="M12 54V24l10-8V8h12v8h8l10 8v30z" fill="#475569" stroke="#94a3b8" stroke-width="2.5"/><path d="M22 50V36a10 10 0 0 1 20 0v14z" fill="#f97316"/><path d="M28 50V42a4 4 0 0 1 8 0v8z" fill="#fde047"/></svg>`,
     shipper: `<svg viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="34" rx="4" fill="#14532d" stroke="#22c55e" stroke-width="3"/><polygon points="32,24 44,36 37,36 37,46 27,46 27,36 20,36" fill="#4ade80"/></svg>`,
   };
+  if (id.startsWith('barren_')) {
+    return `<svg viewBox="0 0 64 64"><polygon points="8,46 18,26 50,26 58,46" fill="${ITEMS[id].color}" stroke="#f8fafc" stroke-width="2.5"/><polygon points="18,26 24,18 46,18 50,26" fill="#f8fafc" opacity="0.6"/></svg>`;
+  }
   return icons[id] || icons.eisen;
 }

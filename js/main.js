@@ -16,6 +16,7 @@ import {
   DRONE_RECIPE,
   SHOP_CATALOG,
   STORY_STEPS,
+  SORTABLE_ITEMS,
   pickWeighted,
   createInitialState,
   getItemIcon,
@@ -24,7 +25,6 @@ import {
 import {
   createPBRTextures,
   createItemModel,
-  createMachineModel,
   createDroneModel,
   setItemEnvMap,
 } from './models.js';
@@ -32,7 +32,9 @@ import {
 import { audio } from './audio.js';
 import { setupDevMode } from './dev.js';
 import { setupFriends } from './friends.js';
-import { createHelperCrew } from './people.js';
+import { createHelperCrew, helperForecast } from './people.js';
+import { STEP, hitsAny, floorAt, moveAround } from './collide.js';
+import { createFactory } from './factory.js';
 import { WH } from './warehouse.js';
 import { UPGRADES, CARRY_CATEGORIES, BEACH_FINDS as FIND_LIST, HELPER_NAMES, HELPER_ZONES, HELPER_LIMIT_BEACH, HELPER_LIMIT_WAREHOUSE } from './data.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -218,12 +220,15 @@ const player = {
   pitch: -0.08,
   onGround: true,
   eyeHeight: 1.65,
-  radius: 0.45,
+  radius: 0.35,
+  stepLag: 0, // gleicht Stufen in der Kamera weich aus
   bobPhase: 0,
 };
 
 const keys = new Set();
 let pointerLocked = false;
+let lockBlocked = false; // Browser erlaubt keine Maussperre: dann baut ein kurzer Klick
+let clickTravel = 0;
 let mouseDragging = false;
 let lastMouseX = 0;
 let lastMouseY = 0;
@@ -237,13 +242,7 @@ const beachPits = [];
 const popEffects = [];
 let detectorBeepCd = 0;
 
-const machines = new Map();
-const worldItems = [];
 const drones = [];
-let ghostMesh = null;
-let ghostItemId = null;
-let ghostRot = 0;
-let ghostPos = { gx: 0, gz: 0, valid: false };
 let drillAnim = 0;
 let lastShipToastTs = 0;
 let popupTimeout = null;
@@ -259,12 +258,32 @@ try {
 const particles = createParticles();
 const updateClouds = createClouds(beachWorld.scene);
 const marker = createMarker();
-const spawning = [];
 let autoSaveTimer = 0;
 
-const raycaster = new THREE.Raycaster();
-const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -FY);
-const rayHit = new THREE.Vector3();
+// Förderbänder und Maschinen, siehe factory.js
+const factory = createFactory({
+  scene: world,
+  textures,
+  camera,
+  warehouse: factoryWorld,
+  audio,
+  shine,
+  getState: () => state,
+  canBuild: () => state.phase === 'factory' && state.flags.factoryUnlocked && activeModal === null && !digging,
+  selected: () => getSelectedSlot()?.id || null,
+  playerDistance: (x, z) => Math.hypot(player.pos.x - x, player.pos.z - z),
+  countItem,
+  takeItem: (id) => removeItem(id, 1),
+  give: (id) => canTake(id) && addItem(id, 1),
+  sell: shipItem,
+  drill: () => runDrillCycle(0.75, true),
+  pullLoot: pullLootFromBorehole,
+  dust: (x, z) => particles.burst(world, x, FY + 0.2, z, 0x94a3b8, 12, 2),
+  placed: onMachinePlaced,
+  toast: showToast,
+  save: saveGame,
+});
+let filterMachine = null; // Optischer Sortierer, dessen Auswahl offen ist
 
 // ------------------------------------------------------------
 // Hilfsfunktionen: UI, Toasts, Inventar
@@ -611,6 +630,7 @@ function teleport(x, z, yaw) {
   player.yaw = yaw;
   player.pitch = -0.08;
   player.velY = 0;
+  player.stepLag = 0;
 }
 
 // ------------------------------------------------------------
@@ -624,7 +644,7 @@ function spawnBuriedSpot() {
     const z = b.minZ + 1.5 + Math.random() * (b.maxZ - b.minZ - 3);
     if (Math.hypot(x - beachWorld.kioskPos.x, z - beachWorld.kioskPos.z) < 5.5) continue;
     if (Math.hypot(x - beachWorld.starterPos.x, z - beachWorld.starterPos.z) < 3.0) continue;
-    if (beachWorld.colliders.some((c) => x > c.minX - 0.8 && x < c.maxX + 0.8 && z > c.minZ - 0.8 && z < c.maxZ + 0.8)) continue;
+    if (hitsAny(beachWorld.colliders, x, z, 0.8)) continue;
     if (buriedSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) continue;
     buriedSpots.push({ x, z });
     return;
@@ -934,6 +954,12 @@ function officeChanged() {
   saveGame();
 }
 
+// Was ein Helfer ungefähr schafft (Verkaufswert mit Putz-Set)
+function forecastText(h) {
+  const f = helperForecast(h, office.home);
+  return `ca. <b>${f.finds.toFixed(1).replace('.', ',')} Funde/Min</b> (etwa ${Math.round(f.value * upgradeValue('loupe'))} €)`;
+}
+
 const percent = (v) => `${Math.round(v * 100)} %`;
 
 function renderOfficeModal() {
@@ -956,7 +982,8 @@ function renderOfficeModal() {
     card.innerHTML = `
       <h3>${h.name} <small>Stufe ${h.level + 1}</small></h3>
       <p>Tempo ${percent(h.speed + h.level * 0.2)} · Gespür ${percent(h.luck)} · Lohn ${h.wage} €/Min<br>
-      Hebt Funde bis Gewichtsklasse ${h.level + 1} von 4 · <b>${h.paused ? 'macht Pause' : 'gräbt'}</b></p>
+      Schafft ${forecastText(h)}<br>
+      Hebt Funde bis Gewichtsklasse ${Math.min(4, h.level + 2)} von 4 · <b>${h.paused ? 'macht Pause' : 'gräbt'}</b></p>
       <select>${zones}</select>
       <div class="btn-row">
         <button class="tab-btn" data-a="pause">${h.paused ? 'Weiterarbeiten' : 'Pause'}</button>
@@ -966,6 +993,7 @@ function renderOfficeModal() {
     card.querySelector('select').addEventListener('change', (e) => {
       h.zone = e.target.value;
       saveGame();
+      renderOfficeModal();
     });
     card.querySelector('[data-a="pause"]').addEventListener('click', () => {
       h.paused = !h.paused;
@@ -974,7 +1002,7 @@ function renderOfficeModal() {
     card.querySelector('[data-a="train"]').addEventListener('click', () => {
       if (h.level >= 3 || !pay(trainCost(h))) return;
       h.level++;
-      h.wage += 3;
+      h.wage += 8;
       showToast(`${h.name} ist jetzt Stufe ${h.level + 1}.`, 'ok');
       officeChanged();
     });
@@ -1001,7 +1029,7 @@ function renderOfficeModal() {
     card.className = 'shop-card';
     card.innerHTML = `
       <h3>${a.name}</h3>
-      <p>Tempo ${percent(a.speed)} · Gespür ${percent(a.luck)}<br>Lohn ${a.wage} € pro Minute</p>
+      <p>Tempo ${percent(a.speed)} · Gespür ${percent(a.luck)}<br>Schafft am Kiosk ${forecastText({ ...a, level: 0, zone: 'near' })}<br>Lohn ${a.wage} € pro Minute</p>
       <div class="card-foot">
         <span class="price-tag">${hireFee(a)} €</span>
         <button class="btn-primary" ${full || state.money < hireFee(a) ? 'disabled' : ''}>${full ? 'Kein Platz' : 'Einstellen'}</button>
@@ -1021,16 +1049,6 @@ function renderOfficeModal() {
 // ------------------------------------------------------------
 // Fabrik-Mechanik: Bohrloch, Maschinen, Förderbänder, Drohnen
 // ------------------------------------------------------------
-
-function getForwardVec(rot) {
-  const a = rot * (Math.PI / 2);
-  return { x: Math.round(Math.sin(a)), z: Math.round(Math.cos(a)) };
-}
-
-function getRightVec(rot) {
-  const a = rot * (Math.PI / 2);
-  return { x: Math.round(Math.cos(a)), z: Math.round(-Math.sin(a)) };
-}
 
 function runDrillCycle(power = 1, isAuto = false) {
   const bh = state.borehole;
@@ -1103,258 +1121,35 @@ function pullLootFromBorehole() {
   return pick.id;
 }
 
-function placeMachineAt(id, gx, gz, rot, skipInventory = false) {
-  const key = `${gx},${gz}`;
-  if (machines.has(key)) return false;
+// Passt das Teil noch in die Tasche?
+const canTake = (id) => hasRoomFor(id) && !(isCarried(ITEMS[id]) && bagFull());
 
-  const mesh = createMachineModel(id, textures);
-  mesh.position.set(gx, FY + 0.02, gz);
-  shine(mesh);
-  mesh.rotation.y = rot * (Math.PI / 2);
-  world.add(mesh);
-
-  machines.set(key, {
-    id,
-    gx,
-    gz,
-    rot,
-    mesh,
-    timer: 0,
-    animPhase: Math.random() * Math.PI * 2,
-  });
-
-  if (!skipInventory) {
-    mesh.scale.setScalar(0.01);
-    spawning.push({ mesh, t: 0 });
-    particles.burst(world, gx, FY + 0.2, gz, 0x94a3b8, 20, 2.2);
-    if (id === 'shipper') state.flags.placedShipper = true;
-    removeItem(id, 1);
-    audio.playPlace();
-    if (id === 'extractor') state.flags.placedExtractor = true;
-    if (id === 'conveyor') state.flags.placedConveyor = true;
-    updateStoryProgress();
-    saveGame();
-  }
-  return true;
+function onMachinePlaced(id) {
+  if (id === 'extractor') state.flags.placedExtractor = true;
+  if (id === 'conveyor') state.flags.placedConveyor = true;
+  if (id === 'shipper') state.flags.placedShipper = true;
+  updateStoryProgress();
 }
 
-function removeMachineAt(gx, gz) {
-  const key = `${gx},${gz}`;
-  const m = machines.get(key);
-  if (!m) return false;
-  world.remove(m.mesh);
-  machines.delete(key);
-  addItem(m.id, 1);
-  audio.playRemove();
-  showToast(`${ITEMS[m.id].name} abgebaut.`, '');
-  saveGame();
-  return true;
-}
-
-function spawnWorldScrap(itemId, x, z) {
-  if (worldItems.length >= 46) return false;
-  const mesh = createItemModel(itemId, textures);
-  mesh.position.set(x, FY + 0.62, z);
-  mesh.scale.setScalar(0.88);
-  world.add(mesh);
-  worldItems.push({
-    id: itemId,
-    mesh,
-    pos: new THREE.Vector3(x, FY + 0.62, z),
-    age: 0,
-  });
-  return true;
-}
-
-function updateGhostPreview() {
-  if (state.phase !== 'factory' || activeModal !== null) {
-    if (ghostMesh) ghostMesh.visible = false;
+// Ein Teil ist in einer Versandstation angekommen
+function shipItem(id, machine) {
+  const def = ITEMS[id];
+  // Fehlende Drohnenteile wandern ins Inventar statt in den Verkauf
+  if (countItem(id) < reservedCount(id) && canTake(id)) {
+    addItem(id, 1);
+    showToast(`Für die Drohne aufgehoben: ${def.shortName}`, 'ok');
     return;
   }
-  const slot = getSelectedSlot();
-  const def = slot ? ITEMS[slot.id] : null;
-  if (!def || !def.placeable) {
-    if (ghostMesh) ghostMesh.visible = false;
-    return;
-  }
-
-  if (ghostItemId !== slot.id) {
-    if (ghostMesh) world.remove(ghostMesh);
-    ghostMesh = createMachineModel(slot.id, textures);
-    ghostMesh.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = false;
-        obj.receiveShadow = false;
-        obj.material = new THREE.MeshBasicMaterial({
-          color: 0x22c55e,
-          transparent: true,
-          opacity: 0.42,
-          wireframe: false,
-        });
-      }
-    });
-    world.add(ghostMesh);
-    ghostItemId = slot.id;
-  }
-
-  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-  const hit = raycaster.ray.intersectPlane(groundPlane, rayHit);
-  if (!hit || hit.distanceTo(player.pos) > 12) {
-    ghostMesh.visible = false;
-    ghostPos.valid = false;
-    return;
-  }
-
-  const g = WORLD_CONFIG.gridSize;
-  const gx = Math.round(hit.x / g) * g;
-  const gz = Math.round(hit.z / g) * g;
-  const key = `${gx},${gz}`;
-
-  let valid = factoryWorld.isBuildableCell(gx, gz, state.flags.bigHallUnlocked) && !machines.has(key);
-  if (slot.id === 'drill_rig') {
-    const d = Math.hypot(gx - factoryWorld.boreholePos.x, gz - factoryWorld.boreholePos.z);
-    if (d > 5.6) valid = false;
-  }
-
-  ghostPos = { gx, gz, valid };
-  ghostMesh.visible = true;
-  ghostMesh.position.set(gx, FY + 0.04, gz);
-  ghostMesh.rotation.y = ghostRot * (Math.PI / 2);
-  const tint = valid ? 0x22c55e : 0xef4444;
-  ghostMesh.traverse((obj) => {
-    if (obj.isMesh && obj.material && obj.material.color) {
-      obj.material.color.setHex(tint);
-    }
-  });
-}
-
-function updateFactoryMachines(dt, elapsed) {
-  const bhPos = factoryWorld.boreholePos;
-
-  for (const m of machines.values()) {
-    m.timer += dt;
-
-    if (m.mesh.userData.beltTex) {
-      m.mesh.userData.beltTex.offset.y += dt * 0.85;
-    }
-    if (m.mesh.userData.rollers) {
-      for (const r of m.mesh.userData.rollers) r.rotation.x += dt * 4.5;
-    }
-    if (m.mesh.userData.laser) {
-      m.mesh.userData.laser.material.opacity = 0.32 + Math.sin(elapsed * 8 + m.animPhase) * 0.16;
-    }
-
-    if (m.id === 'drill_rig') {
-      const dist = Math.hypot(m.gx - bhPos.x, m.gz - bhPos.z);
-      const nearHole = dist <= 5.6;
-      if (m.mesh.userData.auger) {
-        m.mesh.userData.auger.rotation.y += dt * (nearHole ? 9.5 : 1.0);
-        m.mesh.userData.auger.position.y = 0.75 + Math.sin(elapsed * 7 + m.animPhase) * (nearHole ? 0.16 : 0);
-      }
-      if (nearHole && m.timer >= 3.6) {
-        m.timer = 0;
-        runDrillCycle(0.75, true);
-      }
-    }
-
-    if (m.id === 'extractor') {
-      const dist = Math.hypot(m.gx - bhPos.x, m.gz - bhPos.z);
-      const active = dist <= 5.8 && state.borehole.exposedScrap > 0;
-      const t = active ? Math.sin(elapsed * 2.5 + m.animPhase) : 0;
-      if (m.mesh.userData.turret) m.mesh.userData.turret.rotation.y = t * 0.55;
-      if (m.mesh.userData.arm1) m.mesh.userData.arm1.rotation.x = 0.25 + Math.abs(t) * 0.25;
-      if (m.mesh.userData.arm2) m.mesh.userData.arm2.rotation.x = -0.3 + t * 0.2;
-
-      if (active && m.timer >= 2.4) {
-        m.timer = 0;
-        const fwd = getForwardVec(m.rot);
-        const dropX = m.gx + fwd.x * 2.0;
-        const dropZ = m.gz + fwd.z * 2.0;
-        const blocked = worldItems.some((it) => Math.hypot(it.pos.x - dropX, it.pos.z - dropZ) < 0.75);
-        if (!blocked && worldItems.length < 46) {
-          const itemId = pullLootFromBorehole();
-          if (itemId) {
-            spawnWorldScrap(itemId, dropX, dropZ);
-            if (Math.hypot(player.pos.x - m.gx, player.pos.z - m.gz) < 14) {
-              audio.playGrabber();
-            }
-          }
-        }
-      }
-    }
-  }
-
-  const speed = 1.65;
-  const g = WORLD_CONFIG.gridSize;
-  const opticalItems = new Set(['kupfer', 'platine', 'gold_cpu', 'ruby_lens', 'titan_gear', 'akkuzelle', 'elektromotor']);
-
-  for (let i = worldItems.length - 1; i >= 0; i--) {
-    const it = worldItems[i];
-    it.age += dt;
-    const gx = Math.round(it.pos.x / g) * g;
-    const gz = Math.round(it.pos.z / g) * g;
-    const m = machines.get(`${gx},${gz}`);
-
-    if (!m) {
-      it.pos.y += (FY + 0.06 - it.pos.y) * Math.min(1, dt * 8);
-      it.mesh.position.copy(it.pos);
-      continue;
-    }
-
-    if (m.id === 'shipper') {
-      const def = ITEMS[it.id];
-      // Fehlende Drohnenteile wandern ins Inventar statt in den Verkauf
-      if (countItem(it.id) < reservedCount(it.id) && hasRoomFor(it.id)) {
-        addItem(it.id, 1);
-        showToast(`Für die Drohne aufgehoben: ${def.shortName}`, 'ok');
-        world.remove(it.mesh);
-        worldItems.splice(i, 1);
-        continue;
-      }
-      const val = def ? def.value : 10;
-      const payout = Math.round(val * (gx - WH.x >= 12 ? 1.5 : 1.1));
-      particles.burst(world, it.pos.x, FY + 1.1, it.pos.z, 0x4ade80, 8, 2);
-      world.remove(it.mesh);
-      worldItems.splice(i, 1);
-      state.stats.scrapSold++;
-      state.stats.autoShipped++;
-      addMoney(payout);
-      const now = performance.now();
-      if (now - lastShipToastTs > 1500) {
-        lastShipToastTs = now;
-        audio.playCash();
-        showToast(`Versandstation: ${def ? def.shortName : it.id} (+${payout} €)`, 'ok');
-      }
-      continue;
-    }
-
-    if (m.id === 'conveyor' || m.id === 'magnet_sorter' || m.id === 'optical_sorter') {
-      let dir = getForwardVec(m.rot);
-      const nearCenter = Math.hypot(it.pos.x - gx, it.pos.z - gz) < 0.45;
-      if (m.id === 'magnet_sorter' && it.id === 'eisen' && nearCenter) {
-        dir = getRightVec(m.rot);
-      } else if (m.id === 'optical_sorter' && opticalItems.has(it.id) && nearCenter) {
-        dir = getRightVec(m.rot);
-      }
-
-      const nx = it.pos.x + dir.x * speed * dt;
-      const nz = it.pos.z + dir.z * speed * dt;
-      const targetX = dir.x === 0 ? gx : nx;
-      const targetZ = dir.z === 0 ? gz : nz;
-      const cx = dir.x === 0 ? it.pos.x + (targetX - it.pos.x) * Math.min(1, dt * 5) : nx;
-      const cz = dir.z === 0 ? it.pos.z + (targetZ - it.pos.z) * Math.min(1, dt * 5) : nz;
-
-      const aheadBlocked = worldItems.some((other, j) => {
-        if (j === i) return false;
-        return Math.hypot(other.pos.x - cx, other.pos.z - cz) < 0.56;
-      });
-      if (!aheadBlocked) {
-        it.pos.x = cx;
-        it.pos.z = cz;
-      }
-      it.pos.y += (FY + 0.6 - it.pos.y) * Math.min(1, dt * 10);
-      it.mesh.position.copy(it.pos);
-    }
+  const payout = Math.round(def.value * (machine.gx - WH.x >= 12 ? 1.5 : 1.1));
+  particles.burst(world, machine.gx, FY + 1.1, machine.gz, 0x4ade80, 8, 2);
+  state.stats.scrapSold++;
+  state.stats.autoShipped++;
+  addMoney(payout);
+  const now = performance.now();
+  if (now - lastShipToastTs > 1500) {
+    lastShipToastTs = now;
+    audio.playCash();
+    showToast(`Versandstation: ${def.shortName} (+${payout} €)`, 'ok');
   }
 }
 
@@ -1535,6 +1330,10 @@ function openModal(name) {
     renderOfficeModal();
     document.getElementById('office-modal').classList.add('open');
   }
+  if (name === 'filter') {
+    renderFilterModal();
+    document.getElementById('filter-modal').classList.add('open');
+  }
   if (name === 'friends') document.getElementById('friends-modal').classList.add('open');
   if (name === 'bench') {
     renderWorkbenchModal();
@@ -1551,9 +1350,29 @@ function closeAllModals(silent = false) {
   el.shopModal.classList.remove('open');
   el.benchModal.classList.remove('open');
   document.getElementById('office-modal').classList.remove('open');
+  document.getElementById('filter-modal').classList.remove('open');
   if (!silent) {
     audio.setAmbientPaused(false);
     requestLock();
+  }
+}
+
+// Optischer Sortierer: Welches Teil soll zur Seite?
+function renderFilterModal() {
+  const grid = document.getElementById('filter-grid');
+  grid.innerHTML = '';
+  for (const id of SORTABLE_ITEMS) {
+    const div = document.createElement('div');
+    div.className = `inv-slot${filterMachine.filter === id ? ' selected' : ''}`;
+    div.innerHTML = `<div class="slot-icon">${itemIcon(id)}</div><span class="slot-name">${ITEMS[id].shortName}</span>`;
+    div.addEventListener('click', () => {
+      factory.setFilter(filterMachine, id);
+      audio.playClick();
+      showToast(`${ITEMS[id].name} geht jetzt zur Seite.`, 'ok');
+      saveGame();
+      closeAllModals();
+    });
+    grid.appendChild(div);
   }
 }
 
@@ -1631,8 +1450,8 @@ function buyOffer(offer) {
     if (offer.itemId === 'detector_pro') state.flags.hasProDetector = true;
     showToast(`${offer.name} gekauft! Wähle ihn in der Hotbar.`, 'ok');
   } else if (offer.type === 'machine') {
-    addItem(offer.itemId, 1);
-    showToast(`${offer.name} gekauft! Mit Linksklick im Warehouse aufstellen.`, 'ok');
+    addItem(offer.itemId, offer.count || 1);
+    showToast(`${offer.name}${offer.count ? ` ×${offer.count}` : ''} gekauft! Mit Linksklick im Warehouse aufstellen.`, 'ok');
   } else if (offer.type === 'unlock_factory') {
     state.flags.factoryUnlocked = true;
     showToast('Das Warehouse gehört dir! Das Tor an der Straße ist offen.', 'ok');
@@ -1738,7 +1557,7 @@ function renderShopModal() {
     const lockStep = locked ? STORY_STEPS.findIndex((s) => s.id === offer.needs) + 1 : 0;
     el.shopGrid.appendChild(shopCard({
       icon: offer.itemId ? itemIcon(offer.itemId) : '',
-      title: offer.name,
+      title: `${offer.name}${offer.count ? ` ×${offer.count}` : ''}${offer.type === 'machine' && countItem(offer.itemId) ? ` <small>Dabei: ${countItem(offer.itemId)}</small>` : ''}`,
       text: offer.desc,
       price: owned ? 'Freigeschaltet' : `${offer.price.toLocaleString('de-DE')} €`,
       label: owned ? 'Besitzt du' : locked ? `Ab Schritt ${lockStep}` : 'Kaufen',
@@ -1966,7 +1785,7 @@ function drawLiveMap() {
     spot(factoryWorld.officeDeskPos, 'Büro', '#4ade80', -16);
     spot(factoryWorld.shopCounterPos, 'Technik', '#4ade80', -16);
     spot(factoryWorld.workbenchPos, 'Werkbank', '#4ade80');
-    for (const m of machines.values()) {
+    for (const m of factory.machines.values()) {
       mapBox(ctx, toX(m.gx) - 4, toY(m.gz) - 4, 8, 8, ITEMS[m.id] ? ITEMS[m.id].color : '#94a3b8', '#0f172a');
     }
     for (const d of drones) mapDot(ctx, toX(d.mesh.position.x), toY(d.mesh.position.z), 4, '#38bdf8');
@@ -2151,27 +1970,27 @@ function updateInteractionPrompt(dt) {
         action: () => sellAllRelicsAndScrap(false),
       };
     } else {
-      let nearItemIdx = -1;
-      let nearItemDist = 2.6;
-      for (let i = 0; i < worldItems.length; i++) {
-        const d = Math.hypot(player.pos.x - worldItems[i].pos.x, player.pos.z - worldItems[i].pos.z);
-        if (d < nearItemDist) {
-          nearItemDist = d;
-          nearItemIdx = i;
-        }
-      }
-      if (nearItemIdx !== -1) {
-        const item = worldItems[nearItemIdx];
-        const def = ITEMS[item.id];
+      const seen = factory.aim.machine;
+      const building = ITEMS[getSelectedSlot()?.id]?.placeable;
+      const pickup = building ? null : factory.findPickup();
+      if (seen && seen.id === 'optical_sorter' && !building) {
         currentPrompt = {
-          text: `[E] ${def ? def.name : item.id} aufheben`,
+          text: `[E] Auswahl ändern (${ITEMS[seen.filter].shortName})`,
           action: () => {
-            if (addItem(item.id, 1)) {
-              world.remove(item.mesh);
-              worldItems.splice(nearItemIdx, 1);
-              state.stats.scrapCollected++;
-              audio.playPickup(def ? def.category : 'scrap');
-            }
+            filterMachine = seen;
+            openModal('filter');
+          },
+        };
+      } else if (pickup) {
+        const def = ITEMS[pickup.it.id];
+        currentPrompt = {
+          text: `[E] ${def.name} aufheben`,
+          action: () => {
+            if (!canTake(def.id)) return warnBagFull();
+            if (!factory.takePickup(pickup)) return;
+            addItem(def.id, 1);
+            state.stats.scrapCollected++;
+            audio.playPickup(def.category);
           },
         };
       } else if (dHole < 4.4) {
@@ -2200,28 +2019,26 @@ function updateInteractionPrompt(dt) {
   }
 
   el.toolMeter.classList.toggle('visible', showMeter);
-  if (currentPrompt && activeModal === null && !digging) {
-    el.prompt.textContent = currentPrompt.text;
-    el.prompt.classList.add('visible');
-    el.crosshair.classList.add('active');
-  } else {
-    el.prompt.classList.remove('visible');
-    el.crosshair.classList.remove('active');
-  }
+  const showPrompt = activeModal === null && !digging;
+  const text = [factory.hint(), currentPrompt?.text].filter(Boolean).join('\n');
+  if (el.prompt.textContent !== text) el.prompt.textContent = text;
+  el.prompt.classList.toggle('visible', showPrompt && text !== '');
+  el.crosshair.classList.toggle('active', showPrompt && !!currentPrompt);
 }
 
 // ------------------------------------------------------------
 // Bewegung & Kollisionen
 // ------------------------------------------------------------
 
-function collidesAt(x, z) {
-  const r = player.radius;
-  for (const c of activeWorld.colliders) {
-    if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
-      return true;
-    }
-  }
-  return false;
+let burnCooldown = 0;
+function updateFireTouch(dt) {
+  burnCooldown = Math.max(0, burnCooldown - dt);
+  const f = beachWorld.firePos;
+  const feet = player.pos.y - player.eyeHeight;
+  if (burnCooldown > 0 || feet > f.y + 0.95 || Math.hypot(player.pos.x - f.x, player.pos.z - f.z) > 0.8) return;
+  burnCooldown = 3;
+  particles.burst(world, f.x, f.y + 0.5, f.z, 0xff9b42, 26, 3);
+  showToast('Autsch, heiß!', 'bad');
 }
 
 function updatePlayer(dt) {
@@ -2267,23 +2084,29 @@ function updatePlayer(dt) {
     const dx = (fwdX * mz + rightX * mx) * speed * dt;
     const dz = (fwdZ * mz + rightZ * mx) * speed * dt;
 
-    const nx = Math.max(activeWorld.playerBounds.minX, Math.min(activeWorld.playerBounds.maxX, player.pos.x + dx));
-    if (!collidesAt(nx, player.pos.z)) player.pos.x = nx;
-
-    const nz = Math.max(activeWorld.playerBounds.minZ, Math.min(activeWorld.playerBounds.maxZ, player.pos.z + dz));
-    if (!collidesAt(player.pos.x, nz)) player.pos.z = nz;
+    moveAround(activeWorld.colliders, player.pos, dx, dz, player.radius, player.pos.y - player.eyeHeight);
+    const b = activeWorld.playerBounds;
+    player.pos.x = Math.max(b.minX, Math.min(b.maxX, player.pos.x));
+    player.pos.z = Math.max(b.minZ, Math.min(b.maxZ, player.pos.z));
   }
 
   const surf = state.phase === 'beach' ? beachWorld.getSurface(player.pos.x, player.pos.z) : { y: FY, surface: 'concrete' };
-  const floorY = surf.y + player.eyeHeight;
+  const feet = player.pos.y - player.eyeHeight;
+  const floorY = floorAt(activeWorld.colliders, player.pos.x, player.pos.z, player.radius, feet, surf.y) + player.eyeHeight;
 
+  const before = player.pos.y;
+  player.pos.y += player.velY * dt - 10.5 * dt * dt;
   player.velY -= 21 * dt;
-  player.pos.y += player.velY * dt;
-  if (player.pos.y <= floorY) {
+  // Auf dem Boden: kleine Stufen hinauf und hinunter, ohne abzuheben
+  if (player.pos.y <= floorY || (player.onGround && before - floorY < STEP)) {
+    if (Math.abs(floorY - before) > 0.1 && player.onGround) player.stepLag += before - floorY;
+    else if (floorY - player.pos.y > 0.1) player.stepLag += player.pos.y - floorY;
     player.pos.y = floorY;
     player.velY = 0;
     player.onGround = true;
-  }
+  } else player.onGround = false;
+  player.stepLag *= Math.exp(-dt * 14);
+  updateFireTouch(dt);
 
   if (moving && player.onGround) {
     player.bobPhase += dt * (wantsSprint ? 13 : 8.5);
@@ -2291,7 +2114,7 @@ function updatePlayer(dt) {
   }
   const bobY = moving && player.onGround ? Math.sin(player.bobPhase) * 0.045 : 0;
 
-  camera.position.set(player.pos.x, player.pos.y + bobY, player.pos.z);
+  camera.position.set(player.pos.x, player.pos.y + player.stepLag + bobY, player.pos.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
 
@@ -2311,12 +2134,8 @@ function saveGame() {
   try {
     const payload = {
       state: { ...state, pos: { x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch } },
-      machines: Array.from(machines.values()).map((m) => ({
-        id: m.id,
-        gx: m.gx,
-        gz: m.gz,
-        rot: m.rot,
-      })),
+      machines: factory.serialize(),
+      loose: factory.serializeLoose(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
   } catch (err) {
@@ -2345,11 +2164,7 @@ function loadGame() {
     }
     for (const o of state.orders) o.claimed = false;
 
-    for (const m of data.machines || []) {
-      if (ITEMS[m.id] && ITEMS[m.id].placeable) {
-        placeMachineAt(m.id, m.gx, m.gz, m.rot, true);
-      }
-    }
+    factory.load(data.machines, data.loose);
     for (let i = 0; i < (state.stats.dronesCount || 0); i++) {
       spawnDroneEntity(i);
     }
@@ -2381,7 +2196,17 @@ function requestLock() {
 
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === el.canvas;
+  if (pointerLocked) lockBlocked = false;
+  else releaseMouse();
 });
+document.addEventListener('pointerlockerror', () => {
+  lockBlocked = true;
+});
+
+function releaseMouse() {
+  factory.release();
+  factory.releaseRemove();
+}
 
 window.addEventListener('mousemove', (e) => {
   if (activeModal !== null) return;
@@ -2393,6 +2218,7 @@ window.addEventListener('mousemove', (e) => {
     const dy = e.clientY - lastMouseY;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
+    clickTravel += Math.abs(dx) + Math.abs(dy);
     player.yaw -= dx * 0.004 * mouseSpeed;
     player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - dy * 0.004 * mouseSpeed));
   }
@@ -2408,33 +2234,25 @@ el.canvas.addEventListener('mousedown', (e) => {
       mouseDragging = true;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
+      clickTravel = 0;
     }
 
     const slot = getSelectedSlot();
-    if (state.flags.factoryUnlocked && state.phase === 'factory' && slot && ITEMS[slot.id] && ITEMS[slot.id].placeable) {
-      if (ghostPos.valid) {
-        placeMachineAt(slot.id, ghostPos.gx, ghostPos.gz, ghostRot, false);
-      } else {
-        audio.playError();
-        showToast('Hier nicht platzierbar! (Bohranlagen müssen nah an den Schacht)', 'bad');
-      }
+    if (state.phase === 'factory') {
+      // Der Klick, der die Maus einfängt, baut noch nichts
+      if (pointerLocked) factory.press();
     } else if (state.phase === 'beach' && currentPrompt && slot && (slot.id === 'detector_basic' || slot.id === 'detector_pro')) {
       currentPrompt.action();
     }
-  } else if (e.button === 2 && state.phase === 'factory') {
-    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    const hit = raycaster.ray.intersectPlane(groundPlane, rayHit);
-    if (hit && hit.distanceTo(player.pos) <= 10) {
-      const g = WORLD_CONFIG.gridSize;
-      const gx = Math.round(hit.x / g) * g;
-      const gz = Math.round(hit.z / g) * g;
-      removeMachineAt(gx, gz);
-    }
+  } else if (e.button === 2 && (pointerLocked || lockBlocked)) {
+    factory.pressRemove();
   }
 });
 
 window.addEventListener('mouseup', () => {
+  if (mouseDragging && lockBlocked && clickTravel < 6 && activeModal === null) factory.press();
   mouseDragging = false;
+  releaseMouse();
 });
 el.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -2477,17 +2295,14 @@ window.addEventListener('keydown', (e) => {
   if (activeModal !== null) return;
 
   if (e.code === 'Space' && player.onGround && !digging) {
-    player.velY = 7.6;
+    player.velY = 8;
     player.onGround = false;
     audio.playJump();
   }
   if (e.code === 'KeyE' && !e.repeat && !digging && currentPrompt) {
     currentPrompt.action();
   }
-  if (e.code === 'KeyR') {
-    ghostRot = (ghostRot + 1) % 4;
-    audio.playRotate();
-  }
+  if (e.code === 'KeyR' && !e.repeat) factory.rotate();
   if (e.code === 'KeyN') toggleSound();
   if (e.code === 'KeyG') toggleBloom();
   if (e.code.startsWith('Digit') && !digging) {
@@ -2534,6 +2349,7 @@ sensInput.addEventListener('input', () => {
   }
 });
 
+document.getElementById('filter-close').addEventListener('click', () => closeAllModals());
 document.getElementById('office-close').addEventListener('click', () => closeAllModals());
 document.getElementById('office-refresh').addEventListener('click', () => {
   if (!pay(15)) return;
@@ -2602,8 +2418,8 @@ function unlockAllForTesting() {
   helperCrew.sync(state.helpers);
 
   addItem('detector_pro', 1);
-  for (const id of ['drill_rig', 'extractor', 'magnet_sorter', 'optical_sorter', 'shipper']) addItem(id, 5);
-  addItem('conveyor', 40);
+  for (const id of ['drill_rig', 'extractor', 'splitter', 'magnet_sorter', 'optical_sorter', 'smelter', 'shipper']) addItem(id, 5);
+  addItem('conveyor', 60);
   for (const [id, need] of Object.entries(DRONE_RECIPE)) addItem(id, need * 2);
   addMoney(100000);
 
@@ -2618,7 +2434,7 @@ const friends = setupFriends({
   scene: world,
   getLocalPos: () => ({
     x: player.pos.x,
-    y: beachWorld.getHeight(player.pos.x, player.pos.z),
+    y: player.pos.y - player.eyeHeight,
     z: player.pos.z,
     yaw: player.yaw,
     dig: !!digging,
@@ -2700,21 +2516,13 @@ function animate() {
   particles.update(dt);
   updateMarker(elapsed);
 
-  for (let i = spawning.length - 1; i >= 0; i--) {
-    const s = spawning[i];
-    s.t = Math.min(1, s.t + dt * 2.6);
-    s.mesh.scale.setScalar(Math.max(0.01, easeOutBack(s.t)));
-    if (s.t >= 1) spawning.splice(i, 1);
-  }
-
   updatePlace();
   beachWorld.update(dt, elapsed);
   updateClouds(dt);
   if (drillAnim > 0) drillAnim = Math.max(0, drillAnim - dt * 1.4);
   factoryWorld.update(dt, elapsed, state.flags.factoryUnlocked, state.flags.bigHallUnlocked, drillAnim);
-  updateFactoryMachines(dt, elapsed);
+  factory.update(dt);
   updateDrones(dt, elapsed);
-  updateGhostPreview();
   if (activeModal !== 'start') {
     helperCrew.update(dt, elapsed, state.helpers);
     updateWages(dt);
