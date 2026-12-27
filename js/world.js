@@ -187,6 +187,60 @@ export function getBeachHeight(x, z) {
   return h + (WH.y - h) * lot;
 }
 
+// Box-Hindernis aus Mitte und Größe; top = Oberkante, falls man darüber springen darf
+const boxCollider = (x, z, w, d, top) => ({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, top });
+
+// Kreise, die genau zum sichtbaren Felsen passen: eine breite untere Stufe
+// (Umriss am Boden) und eine schmalere obere (Umriss auf 60 % Höhe)
+function rockColliders(mesh) {
+  mesh.updateMatrixWorld(true);
+  const p = mesh.geometry.attributes.position;
+  const points = [];
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < p.count; i += 3) {
+    v.forEach((q, k) => q.fromBufferAttribute(p, i + k).applyMatrix4(mesh.matrixWorld));
+    for (let a = 0; a <= 4; a++) {
+      for (let b = 0; b <= 4 - a; b++) {
+        const q = new THREE.Vector3().addScaledVector(v[0], a / 4).addScaledVector(v[1], b / 4).addScaledVector(v[2], (4 - a - b) / 4);
+        const h = q.y - getBeachHeight(q.x, q.z);
+        if (h > 0.06) points.push({ x: q.x, y: q.y, z: q.z });
+      }
+    }
+  }
+  const peak = Math.max(...points.map((q) => q.y));
+  const ledge = peak - (peak - getBeachHeight(mesh.position.x, mesh.position.z)) * 0.4;
+  return [...coverWithCircles(points, ledge), ...coverWithCircles(points.filter((q) => q.y > ledge), peak)];
+}
+
+// Länglichen Umriss mit wenigen Kreisen abdecken
+function coverWithCircles(points, top) {
+  let best = null;
+  for (let a = 0; a < Math.PI / 2; a += Math.PI / 24) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const us = points.map((q) => q.x * c + q.z * s);
+    const ws = points.map((q) => q.z * c - q.x * s);
+    const box = { a, u0: Math.min(...us), u1: Math.max(...us), w0: Math.min(...ws), w1: Math.max(...ws) };
+    box.area = (box.u1 - box.u0) * (box.w1 - box.w0);
+    if (!best || box.area < best.area) best = box;
+  }
+  const lenU = best.u1 - best.u0;
+  const lenW = best.w1 - best.w0;
+  const r = Math.min(lenU, lenW) / 2;
+  const reach = Math.max(lenU, lenW) / 2 - r;
+  const u = (best.u0 + best.u1) / 2;
+  const w = (best.w0 + best.w1) / 2;
+  const n = reach < 0.08 ? 0 : 1;
+  const circles = [];
+  for (let i = -n; i <= n; i++) {
+    const cu = u + (lenU >= lenW ? i * reach : 0);
+    const cw = w + (lenU >= lenW ? 0 : i * reach);
+    // Außen etwas kleiner, weil der Umriss dort oval zuläuft
+    circles.push({ x: cu * Math.cos(best.a) - cw * Math.sin(best.a), z: cu * Math.sin(best.a) + cw * Math.cos(best.a), r: i ? r * 0.92 : r, top });
+  }
+  return circles;
+}
+
 // ------------------------------------------------------------
 // Strand-Büro mit Helfer-Kiste
 // ------------------------------------------------------------
@@ -215,7 +269,9 @@ function buildBeachOffice(scene, colliders, woodMat, postMat) {
   g.add(sign);
   enableShadows(g);
   scene.add(g);
-  colliders.push({ minX: x - 2.2, maxX: x + 2.2, minZ: z - 1.7, maxZ: z + 1.0 });
+  // Bodenplatte, Wände, Pfosten und Schreibtisch einzeln: vorne ist das Büro offen
+  colliders.push(boxCollider(x, z, 4.4, 3.4, y + 0.16), boxCollider(x, z - 1.55, 4.2, 0.16), boxCollider(x, z + 0.5, 2.2, 0.9));
+  for (const s of [-2.05, 2.05]) colliders.push(boxCollider(x + s, z - 0.8, 0.16, 1.7), boxCollider(x + s, z + 1.5, 0.16, 0.16));
 
   // Helfer-Kiste
   const cx = x + 4.3;
@@ -244,7 +300,7 @@ function buildBeachOffice(scene, colliders, woodMat, postMat) {
   chest.add(tag);
   enableShadows(chest);
   scene.add(chest);
-  colliders.push({ minX: cx - 0.8, maxX: cx + 0.8, minZ: cz - 0.55, maxZ: cz + 0.55 });
+  colliders.push(boxCollider(cx, cz, 1.54, 1.04, chest.position.y + 1.55));
 
   return {
     deskPos: { x, z: z + 1.8 },
@@ -268,20 +324,21 @@ function decorateShore(scene, colliders, woodMat, postMat) {
     scene.add(g);
     return g;
   };
-  const block = (x, z, w, d) => colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  const block = (x, z, w, d, top) => colliders.push(boxCollider(x, z, w, d, top));
+  const round = (x, z, r, top) => colliders.push({ x, z, r, top });
 
   // Rettungsturm
   const tower = place(-30, 6);
   for (const x of [-1, 1]) for (const z of [-1, 1]) {
     const leg = addBox(tower, 0.18, 3.2, 0.18, postMat, x, 1.5, z);
     leg.rotation.z = x * 0.08;
+    block(-30 + x * 1.08, 6 + z, 0.24, 0.18);
   }
   addBox(tower, 2.8, 0.16, 2.8, woodMat, 0, 3.1, 0);
   addBox(tower, 2.2, 1.6, 2.0, std(0xfafaf5), 0, 4.0, 0.2);
   addBox(tower, 2.8, 0.18, 2.6, std(0xdc2626), 0, 4.9, 0.2);
   addBox(tower, 1.6, 0.7, 0.05, std(0x1e3a5f, 0.2), 0, 4.1, -0.83);
   enableShadows(tower);
-  block(-30, 6, 2.6, 2.6);
 
   // Bunte Strandhäuschen
   [0xef4444, 0x0ea5e9, 0xfacc15, 0x10b981].forEach((color, i) => {
@@ -295,7 +352,7 @@ function decorateShore(scene, colliders, woodMat, postMat) {
     }
     addBox(hut, 0.9, 1.6, 0.06, std(0x7c4a21), 0, 0.8, -1.25);
     enableShadows(hut);
-    block(x, 21.5, 3.1, 2.5);
+    block(x, 21.5, 3, 2.5);
   });
 
   // Surfbretter im Sand
@@ -307,7 +364,7 @@ function decorateShore(scene, colliders, woodMat, postMat) {
     board.rotation.z = (i - 1) * 0.12;
     g.add(board);
     enableShadows(g);
-    block(x, z, 0.6, 0.4);
+    for (const s of [-0.18, 0.18]) round(x + Math.cos(0.3 * i) * s, z - Math.sin(0.3 * i) * s, 0.12);
   });
 
   // Volleyballnetz
@@ -326,7 +383,7 @@ function decorateShore(scene, colliders, woodMat, postMat) {
   court.add(net);
   for (const x of [-4, 4]) {
     addBox(court, 0.12, 2.6, 0.12, postMat, x, 1.3, 0);
-    block(-32 + x, 17, 0.3, 0.3);
+    round(-32 + x, 17, 0.08);
   }
 
   // Lagerfeuer mit Sitzstämmen
@@ -356,9 +413,11 @@ function decorateShore(scene, colliders, woodMat, postMat) {
     seat.rotation.x = Math.PI / 2;
     seat.position.set(s, 0.24, 0);
     fire.add(seat);
-    block(4 + s, 19, 0.5, 1.8);
+    block(4 + s, 19, 0.48, 1.8, fire.position.y + 0.48);
   }
-  block(4, 19, 1.4, 1.4);
+  // Steinring zum Hineinsteigen, die Flammen selbst muss man überspringen
+  round(4, 19, 0.84, fire.position.y + 0.17);
+  round(4, 19, 0.3, fire.position.y + 0.8);
 
   // Lichterkette über dem Weg zum Kiosk
   const bulbs = [0xfde047, 0xfb7185, 0x5eead4].map((c) => new THREE.MeshBasicMaterial({ color: c }));
@@ -366,7 +425,7 @@ function decorateShore(scene, colliders, woodMat, postMat) {
   for (const [x, z] of poles) {
     const g = place(x, z);
     addBox(g, 0.1, 3, 0.1, postMat, 0, 1.5, 0);
-    block(x, z, 0.3, 0.3);
+    round(x, z, 0.07);
   }
   for (let s = 0; s < 2; s++) {
     const [ax, az] = poles[s];
@@ -401,13 +460,14 @@ function decorateShore(scene, colliders, woodMat, postMat) {
     }
   }
 
-  return (elapsed) => {
+  const update = (elapsed) => {
     flames.forEach((f, i) => {
       f.scale.y = 1 + Math.sin(elapsed * (9 + i * 3) + i) * 0.2;
       f.rotation.y = elapsed * (1 + i);
     });
     glowLight.intensity = 7 + Math.sin(elapsed * 11) * 1.5;
   };
+  return { update, firePos: fire.position };
 }
 
 export function buildBeachWorld(textures) {
@@ -584,6 +644,7 @@ export function buildBeachWorld(textures) {
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 10), woodMat);
       cap.position.set(pierX + ox, 1.52, pz);
       pierGroup.add(cap);
+      colliders.push({ x: pierX + ox, z: pz, r: 0.16, top: 1.58 });
     }
   }
   const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc9b38c, roughness: 0.95 });
@@ -592,6 +653,7 @@ export function buildBeachWorld(textures) {
     rail.rotation.x = Math.PI / 2;
     rail.position.set(pierX + ox, 1.24, -7.25);
     pierGroup.add(rail);
+    colliders.push(boxCollider(pierX + ox, -7.25, 0.1, 14.5, 1.27));
   }
   const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 2.4, 10), postMat);
   lampPost.position.set(pierX + 1.45, 1.8, -14.2);
@@ -722,12 +784,12 @@ export function buildBeachWorld(textures) {
 
   enableShadows(kiosk);
   scene.add(kiosk);
-  colliders.push({
-    minX: kioskPos.x - 2.9,
-    maxX: kioskPos.x + 2.9,
-    minZ: kioskPos.z - 2.1,
-    maxZ: kioskPos.z + 1.85,
-  });
+  // Holzboden als Stufe, dazu Rückwand, Seitenwände, Pfosten und Theke
+  const kioskPart = (x, z, w, d, top) => colliders.push(boxCollider(kioskPos.x + x, kioskPos.z + z, w, d, top));
+  kioskPart(0, 0, 5.6, 4.4, kioskY + 0.205);
+  kioskPart(0, -1.75, 5.2, 0.22);
+  kioskPart(0, 1.25, 5.05, 1.1);
+  for (const sx of [-2.48, 2.48]) kioskPart(sx, -0.95, 0.22, 1.8);
 
   // --- Palmen, Gras, Muscheln, Schirme, Wrack ---
   const updateNature = decorateBeach(scene, { rnd, getHeight: getBeachHeight, colliders, isBuilt: isBuiltArea });
@@ -742,20 +804,24 @@ export function buildBeachWorld(textures) {
     roughness: 0.92,
   });
   const rockSpots = [
-    [-22, 2, 1.8], [-26, 6, 2.3], [21, 1, 2.1], [27, 4, 2.5],
-    [-14, 15, 1.1], [19, 17, 1.4], [-3, 24, 1.8], [8, 25, 2.0],
-    [-52, 3, 2.8], [-61, 24, 3.4], [58, 2, 3.1], [64, 40, 3.6], [-34, 48, 2.2], [27, 58, 2.6], [-8, 66, 3.0],
+    // Auf den Laufwegen klein genug zum Überspringen, große Brocken nur am Rand
+    [-22, 2, 1.2], [-26, 6, 1.4], [21, 1, 1.3], [27, 4, 1.45],
+    [-14, 15, 1.1], [19, 17, 1.1], [-3, 24, 1.1], [8, 25, 1.2],
+    [-52, 3, 2.8], [-61, 24, 3.4], [58, 2, 3.1], [64, 40, 3.6], [-34, 48, 1.45], [27, 58, 2.6], [-8, 66, 3.0],
   ];
+  const rocks = [];
   for (const [rx, rz, sc] of rockSpots) {
     if (isBuiltArea(rx, rz)) continue;
     const m = new THREE.Mesh(new THREE.DodecahedronGeometry(sc, 1), rockMat);
     m.scale.set(1.2, 0.62, 1.0);
     m.position.set(rx, getBeachHeight(rx, rz) + sc * 0.16, rz);
-    m.rotation.set(rnd(), rnd(), rnd());
+    m.rotation.set(rnd() * 0.35, rnd() * Math.PI * 2, rnd() * 0.35); // liegt flach im Sand
     m.castShadow = true;
     m.receiveShadow = true;
     scene.add(m);
-    colliders.push({ minX: rx - sc, maxX: rx + sc, minZ: rz - sc * 0.85, maxZ: rz + sc * 0.85 });
+    const parts = rockColliders(m);
+    colliders.push(...parts);
+    rocks.push({ x: rx, z: rz, size: sc, mesh: m, parts });
   }
 
   // --- Kreisende Möwen ---
@@ -810,6 +876,13 @@ export function buildBeachWorld(textures) {
   starterPickup.add(relicLight);
   scene.add(starterPickup);
 
+  // Im Wasser kommt man bis zu den Knien, tiefer hinaus nur über den Steg
+  const deepZ = -7;
+  colliders.push(
+    { minX: -999, maxX: pierX - 1.7, minZ: -999, maxZ: deepZ },
+    { minX: pierX + 1.7, maxX: 999, minZ: -999, maxZ: deepZ }
+  );
+
   const extras = decorateShore(scene, colliders, woodMat, postMat);
   const office = buildBeachOffice(scene, colliders, woodMat, postMat);
   const warehouse = buildWarehouse(scene, textures, colliders, createSignMesh);
@@ -817,7 +890,7 @@ export function buildBeachWorld(textures) {
 
   function update(dt, elapsed) {
     updateRoad(dt);
-    extras(elapsed);
+    extras.update(elapsed);
     waterUniforms.uTime.value = elapsed;
 
     boat.position.y = 0.12 + Math.sin(elapsed * 1.1) * 0.15;
@@ -870,8 +943,11 @@ export function buildBeachWorld(textures) {
     starterPickup,
     kioskPos,
     beachBounds: { minX: -58, maxX: 58, minZ: -0.6, maxZ: 23 },
-    playerBounds: { minX: -72, maxX: 72, minZ: -2.8, maxZ: 70 },
+    // Vorne endet der Steg, hinten beginnt der dichte Wald
+    playerBounds: { minX: -72.5, maxX: 72.5, minZ: -14.6, maxZ: 76 },
     colliders,
+    rocks,
+    firePos: extras.firePos,
     getHeight: (x, z) => getSurface(x, z).y,
     getSurface,
     update,

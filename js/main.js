@@ -32,7 +32,8 @@ import {
 import { audio } from './audio.js';
 import { setupDevMode } from './dev.js';
 import { setupFriends } from './friends.js';
-import { createHelperCrew } from './people.js';
+import { createHelperCrew, helperForecast } from './people.js';
+import { STEP, hitsAny, floorAt, moveAround } from './collide.js';
 import { WH } from './warehouse.js';
 import { UPGRADES, CARRY_CATEGORIES, BEACH_FINDS as FIND_LIST, HELPER_NAMES, HELPER_ZONES, HELPER_LIMIT_BEACH, HELPER_LIMIT_WAREHOUSE } from './data.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -218,7 +219,8 @@ const player = {
   pitch: -0.08,
   onGround: true,
   eyeHeight: 1.65,
-  radius: 0.45,
+  radius: 0.35,
+  stepLag: 0, // gleicht Stufen in der Kamera weich aus
   bobPhase: 0,
 };
 
@@ -611,6 +613,7 @@ function teleport(x, z, yaw) {
   player.yaw = yaw;
   player.pitch = -0.08;
   player.velY = 0;
+  player.stepLag = 0;
 }
 
 // ------------------------------------------------------------
@@ -624,7 +627,7 @@ function spawnBuriedSpot() {
     const z = b.minZ + 1.5 + Math.random() * (b.maxZ - b.minZ - 3);
     if (Math.hypot(x - beachWorld.kioskPos.x, z - beachWorld.kioskPos.z) < 5.5) continue;
     if (Math.hypot(x - beachWorld.starterPos.x, z - beachWorld.starterPos.z) < 3.0) continue;
-    if (beachWorld.colliders.some((c) => x > c.minX - 0.8 && x < c.maxX + 0.8 && z > c.minZ - 0.8 && z < c.maxZ + 0.8)) continue;
+    if (hitsAny(beachWorld.colliders, x, z, 0.8)) continue;
     if (buriedSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) continue;
     buriedSpots.push({ x, z });
     return;
@@ -934,6 +937,12 @@ function officeChanged() {
   saveGame();
 }
 
+// Was ein Helfer ungefähr schafft (Verkaufswert mit Putz-Set)
+function forecastText(h) {
+  const f = helperForecast(h, office.home);
+  return `ca. <b>${f.finds.toFixed(1).replace('.', ',')} Funde/Min</b> (etwa ${Math.round(f.value * upgradeValue('loupe'))} €)`;
+}
+
 const percent = (v) => `${Math.round(v * 100)} %`;
 
 function renderOfficeModal() {
@@ -956,7 +965,8 @@ function renderOfficeModal() {
     card.innerHTML = `
       <h3>${h.name} <small>Stufe ${h.level + 1}</small></h3>
       <p>Tempo ${percent(h.speed + h.level * 0.2)} · Gespür ${percent(h.luck)} · Lohn ${h.wage} €/Min<br>
-      Hebt Funde bis Gewichtsklasse ${h.level + 1} von 4 · <b>${h.paused ? 'macht Pause' : 'gräbt'}</b></p>
+      Schafft ${forecastText(h)}<br>
+      Hebt Funde bis Gewichtsklasse ${Math.min(4, h.level + 2)} von 4 · <b>${h.paused ? 'macht Pause' : 'gräbt'}</b></p>
       <select>${zones}</select>
       <div class="btn-row">
         <button class="tab-btn" data-a="pause">${h.paused ? 'Weiterarbeiten' : 'Pause'}</button>
@@ -966,6 +976,7 @@ function renderOfficeModal() {
     card.querySelector('select').addEventListener('change', (e) => {
       h.zone = e.target.value;
       saveGame();
+      renderOfficeModal();
     });
     card.querySelector('[data-a="pause"]').addEventListener('click', () => {
       h.paused = !h.paused;
@@ -974,7 +985,7 @@ function renderOfficeModal() {
     card.querySelector('[data-a="train"]').addEventListener('click', () => {
       if (h.level >= 3 || !pay(trainCost(h))) return;
       h.level++;
-      h.wage += 3;
+      h.wage += 8;
       showToast(`${h.name} ist jetzt Stufe ${h.level + 1}.`, 'ok');
       officeChanged();
     });
@@ -1001,7 +1012,7 @@ function renderOfficeModal() {
     card.className = 'shop-card';
     card.innerHTML = `
       <h3>${a.name}</h3>
-      <p>Tempo ${percent(a.speed)} · Gespür ${percent(a.luck)}<br>Lohn ${a.wage} € pro Minute</p>
+      <p>Tempo ${percent(a.speed)} · Gespür ${percent(a.luck)}<br>Schafft am Kiosk ${forecastText({ ...a, level: 0, zone: 'near' })}<br>Lohn ${a.wage} € pro Minute</p>
       <div class="card-foot">
         <span class="price-tag">${hireFee(a)} €</span>
         <button class="btn-primary" ${full || state.money < hireFee(a) ? 'disabled' : ''}>${full ? 'Kein Platz' : 'Einstellen'}</button>
@@ -2214,14 +2225,15 @@ function updateInteractionPrompt(dt) {
 // Bewegung & Kollisionen
 // ------------------------------------------------------------
 
-function collidesAt(x, z) {
-  const r = player.radius;
-  for (const c of activeWorld.colliders) {
-    if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
-      return true;
-    }
-  }
-  return false;
+let burnCooldown = 0;
+function updateFireTouch(dt) {
+  burnCooldown = Math.max(0, burnCooldown - dt);
+  const f = beachWorld.firePos;
+  const feet = player.pos.y - player.eyeHeight;
+  if (burnCooldown > 0 || feet > f.y + 0.95 || Math.hypot(player.pos.x - f.x, player.pos.z - f.z) > 0.8) return;
+  burnCooldown = 3;
+  particles.burst(world, f.x, f.y + 0.5, f.z, 0xff9b42, 26, 3);
+  showToast('Autsch, heiß!', 'bad');
 }
 
 function updatePlayer(dt) {
@@ -2267,23 +2279,29 @@ function updatePlayer(dt) {
     const dx = (fwdX * mz + rightX * mx) * speed * dt;
     const dz = (fwdZ * mz + rightZ * mx) * speed * dt;
 
-    const nx = Math.max(activeWorld.playerBounds.minX, Math.min(activeWorld.playerBounds.maxX, player.pos.x + dx));
-    if (!collidesAt(nx, player.pos.z)) player.pos.x = nx;
-
-    const nz = Math.max(activeWorld.playerBounds.minZ, Math.min(activeWorld.playerBounds.maxZ, player.pos.z + dz));
-    if (!collidesAt(player.pos.x, nz)) player.pos.z = nz;
+    moveAround(activeWorld.colliders, player.pos, dx, dz, player.radius, player.pos.y - player.eyeHeight);
+    const b = activeWorld.playerBounds;
+    player.pos.x = Math.max(b.minX, Math.min(b.maxX, player.pos.x));
+    player.pos.z = Math.max(b.minZ, Math.min(b.maxZ, player.pos.z));
   }
 
   const surf = state.phase === 'beach' ? beachWorld.getSurface(player.pos.x, player.pos.z) : { y: FY, surface: 'concrete' };
-  const floorY = surf.y + player.eyeHeight;
+  const feet = player.pos.y - player.eyeHeight;
+  const floorY = floorAt(activeWorld.colliders, player.pos.x, player.pos.z, player.radius, feet, surf.y) + player.eyeHeight;
 
+  const before = player.pos.y;
+  player.pos.y += player.velY * dt - 10.5 * dt * dt;
   player.velY -= 21 * dt;
-  player.pos.y += player.velY * dt;
-  if (player.pos.y <= floorY) {
+  // Auf dem Boden: kleine Stufen hinauf und hinunter, ohne abzuheben
+  if (player.pos.y <= floorY || (player.onGround && before - floorY < STEP)) {
+    if (Math.abs(floorY - before) > 0.1 && player.onGround) player.stepLag += before - floorY;
+    else if (floorY - player.pos.y > 0.1) player.stepLag += player.pos.y - floorY;
     player.pos.y = floorY;
     player.velY = 0;
     player.onGround = true;
-  }
+  } else player.onGround = false;
+  player.stepLag *= Math.exp(-dt * 14);
+  updateFireTouch(dt);
 
   if (moving && player.onGround) {
     player.bobPhase += dt * (wantsSprint ? 13 : 8.5);
@@ -2291,7 +2309,7 @@ function updatePlayer(dt) {
   }
   const bobY = moving && player.onGround ? Math.sin(player.bobPhase) * 0.045 : 0;
 
-  camera.position.set(player.pos.x, player.pos.y + bobY, player.pos.z);
+  camera.position.set(player.pos.x, player.pos.y + player.stepLag + bobY, player.pos.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
 
@@ -2477,7 +2495,7 @@ window.addEventListener('keydown', (e) => {
   if (activeModal !== null) return;
 
   if (e.code === 'Space' && player.onGround && !digging) {
-    player.velY = 7.6;
+    player.velY = 8;
     player.onGround = false;
     audio.playJump();
   }

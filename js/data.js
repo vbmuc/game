@@ -383,9 +383,9 @@ export const UPGRADES = {
   chest: {
     title: 'Helfer-Kiste',
     levels: [
-      { name: 'Eimer', price: 0, value: 20, info: 'Fasst 20 Funde deiner Helfer' },
-      { name: 'Holzkiste', price: 200, value: 60, info: 'Fasst 60 Funde' },
-      { name: 'Container', price: 800, value: 200, info: 'Fasst 200 Funde' },
+      { name: 'Eimer', price: 0, value: 40, info: 'Fasst 40 Funde deiner Helfer' },
+      { name: 'Holzkiste', price: 200, value: 120, info: 'Fasst 120 Funde' },
+      { name: 'Container', price: 800, value: 400, info: 'Fasst 400 Funde' },
     ],
   },
 };
@@ -393,10 +393,11 @@ export const UPGRADES = {
 // Helfer
 export const HELPER_NAMES = ['Mara', 'Jonas', 'Aylin', 'Ben', 'Sofia', 'Luca', 'Emil', 'Nia', 'Kaya', 'Tom', 'Lina', 'Marco', 'Fatma', 'Paul'];
 
+// luck = bessere Funde, extra = Chance auf einen weiteren Fund im selben Loch
 export const HELPER_ZONES = {
-  near: { name: 'Am Kiosk', info: 'Kurze Wege, kleine Funde', minX: -6, maxX: 22, minZ: 13, maxZ: 23, luck: 0 },
-  west: { name: 'Weststrand', info: 'Mehr Perlen und Kompasse', minX: -52, maxX: -20, minZ: 3, maxZ: 22, luck: 0.5 },
-  wreck: { name: 'Wrack-Bucht', info: 'Wertvollste Funde, langer Weg', minX: 26, maxX: 56, minZ: 3, maxZ: 17, luck: 1 },
+  near: { name: 'Am Kiosk', info: 'Kurze Wege, kleine Funde', minX: -6, maxX: 22, minZ: 13, maxZ: 23, luck: 0, extra: 0 },
+  west: { name: 'Weststrand', info: 'Mehr Perlen und Kompasse', minX: -52, maxX: -20, minZ: 3, maxZ: 22, luck: 0.5, extra: 0.2 },
+  wreck: { name: 'Wrack-Bucht', info: 'Weiter Weg, aber oft mehrere Funde', minX: 26, maxX: 56, minZ: 3, maxZ: 17, luck: 1, extra: 0.6 },
 };
 
 export const HELPER_LIMIT_BEACH = 2;
