@@ -17,7 +17,7 @@ export const BELT_SPEED = 2; // Meter pro Sekunde
 export const ITEM_GAP = 0.6; // Mindestabstand zweier Teile
 const STOP = 1 - ITEM_GAP; // Haltelinie vor der Mitte
 const BELT_END = 1.7; // hier warten Teile, wenn vorne nichts steht
-const ITEM_Y = 0.6;
+const BELT_TOP = 0.6; // Bandoberfläche über dem Boden
 const ITEM_SCALE = 0.88;
 const REACH = 12;
 const SMELT_TIME = 2;
@@ -62,7 +62,7 @@ export function createFactory(cb) {
   const neighbour = (m, dir) => at(m.gx + DIRS[dir].x * CELL, m.gz + DIRS[dir].z * CELL);
 
   function newItem(id, d = 0, side = 2) {
-    return { id, d, in: side, out: -1, tick: 0, x: 0, y: 0, z: 0, ox: 0, oy: 0, oz: 0, yaw: Math.random() * 6.28, dir: null };
+    return { id, d, in: side, out: -1, tick: 0, x: 0, y: 0, z: 0, ox: 0, oy: 0, oz: 0, yaw: Math.random() * 6.28, dir: null, lift: itemPool(id).lift };
   }
 
   // Greifarm: die Klaue liegt eine Zelle hinter ihm und muss über dem Loch sein
@@ -99,7 +99,7 @@ export function createFactory(cb) {
       heading = it.out * ARC;
     }
     it.x = x;
-    it.y = FY + ITEM_Y;
+    it.y = FY + BELT_TOP + it.lift;
     it.z = z;
     it.heading = heading;
   }
@@ -236,7 +236,8 @@ export function createFactory(cb) {
   }
 
   function dropLoose(id, x, z) {
-    loose.push({ id, x, y: FY + 0.16, z, ox: 0, oy: 0, oz: 0, yaw: Math.random() * 6.28, dir: 0 });
+    const it = newItem(id);
+    loose.push(Object.assign(it, { x, y: FY + 0.02 + it.lift, z }));
   }
 
   // Zurück in die Tasche; ist sie voll, bleibt das Teil am Boden liegen
@@ -519,14 +520,8 @@ export function createFactory(cb) {
   const clawPos = new THREE.Vector3();
   function carryItem(m) {
     const claw = m.mesh.userData.claw;
-    if (claw) {
-      claw.updateWorldMatrix(true, false);
-      clawPos.setFromMatrixPosition(claw.matrixWorld);
-    } else {
-      const s = m.view.pose * 2 - 1;
-      const f = DIRS[m.rot];
-      clawPos.set(m.gx + f.x * CELL * s, FY + 0.7 + Math.sin(m.view.pose * Math.PI) * 1.2, m.gz + f.z * CELL * s);
-    }
+    claw.updateWorldMatrix(true, false);
+    clawPos.setFromMatrixPosition(claw.matrixWorld);
     m.carry.x = clawPos.x;
     m.carry.y = clawPos.y;
     m.carry.z = clawPos.z;
@@ -568,7 +563,7 @@ export function createFactory(cb) {
         v.pulse = m.pulse;
         v.filter = m.filter || null;
       }
-      m.mesh.userData.update?.(dt, clock, v);
+      m.mesh.userData.update(dt, clock, v);
       if (m.pop < 1) {
         m.pop = Math.min(1, m.pop + dt * 3.5);
         m.mesh.scale.setScalar(Math.max(0.01, easeOutBack(m.pop)));
@@ -597,7 +592,8 @@ export function createFactory(cb) {
       if (!byMaterial.has(o.material)) byMaterial.set(o.material, []);
       byMaterial.get(o.material).push(geo);
     });
-    pool = { capacity: 0, count: 0, meshes: [], parts: [...byMaterial].map(([material, geos]) => ({ material: material.clone(), geometry: mergeGeometries(geos) })) };
+    const bounds = new THREE.Box3().setFromObject(model);
+    pool = { lift: -bounds.min.y * ITEM_SCALE, capacity: 0, count: 0, meshes: [], parts: [...byMaterial].map(([material, geos]) => ({ material: material.clone(), geometry: mergeGeometries(geos) })) };
     pools.set(id, pool);
     return pool;
   }
@@ -1034,9 +1030,9 @@ export function createFactory(cb) {
     if (!ghosts.has(key)) {
       const g = createMachineModel(id, textures, { shape });
       g.traverse((o) => {
-        if (!o.isMesh && !o.isSprite) return;
+        if (!o.isMesh) return;
         o.castShadow = o.receiveShadow = false;
-        o.material = ghostMat;
+        if (!o.name.startsWith('arrow')) o.material = ghostMat;
       });
       g.visible = false;
       scene.add(g);

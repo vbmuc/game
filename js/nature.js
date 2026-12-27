@@ -118,7 +118,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
     const lean = 0.7 + i * 0.45;
     return { height, lean, trunk: trunkGeometry(height, lean), crown: crownGeometry(rnd) };
   });
-  const spots = [[-16, 11], [-19, 17], [-6, 19], [4, 21], [17, 13], [22, 18], [15, 22], [-24, 9], [24, 7], [-12, 23]];
+  const spots = [[-16, 11], [-19, 17], [-6, 19], [0.5, 22.5], [17, 13], [22, 18], [15, 22], [-24, 9], [24, 7], [-12, 23]];
   for (let tries = 0; spots.length < 48 && tries < 600; tries++) {
     const x = (rnd() - 0.5) * 136;
     const z = 6 + rnd() * 64;
@@ -148,7 +148,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
     });
     scene.add(palm);
     crowns.push({ crown, phase: rnd() * Math.PI * 2 });
-    colliders.push({ minX: x - 0.32, maxX: x + 0.32, minZ: z - 0.32, maxZ: z + 0.32 });
+    colliders.push({ x, z, r: 0.29 });
   });
 
   // --- Gras, Muscheln, Kiesel und Seesterne ---
@@ -160,7 +160,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
       const z = minZ + rnd() * (maxZ - minZ);
       dummy.position.set(x, getHeight(x, z) + lift, z);
       dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
-      dummy.scale.setScalar(isBuilt(x, z) ? 0 : scale * (0.65 + rnd() * 0.8));
+      dummy.scale.setScalar(isBuilt(x, z) || Math.hypot(x - 4, z - 19) < 1.7 ? 0 : scale * (0.65 + rnd() * 0.8));
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
     }
@@ -197,6 +197,7 @@ export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), trunkMat);
     pole.position.y = 1.25;
     set.add(pole);
+    colliders.push({ x, z, r: 0.05 });
     for (let i = 0; i < 8; i++) {
       const slice = new THREE.Mesh(
         new THREE.ConeGeometry(1.6, 0.6, 3, 1, true, (i / 8) * Math.PI * 2, Math.PI / 4),
@@ -219,11 +220,15 @@ export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
   wreck.position.set(wx, getHeight(wx, wz), wz);
   wreck.rotation.set(0, 0.5, 0.16);
   const plank = new THREE.MeshStandardMaterial({ color: 0x5a3d27, roughness: 0.95 });
-  for (let i = -4; i <= 4; i++) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(2.2 - Math.abs(i) * 0.2, 0.14, 8, 18, Math.PI), plank);
+  const ribs = [];
+  // Zwischen den Rippen ist genug Platz zum Hindurchgehen
+  for (let i = -4; i <= 4; i += 2) {
+    const radius = 2.2 - Math.abs(i) * 0.2;
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.14, 8, 18, Math.PI), plank);
     rib.rotation.set(Math.PI, Math.PI / 2, 0);
     rib.position.set(i * 0.9, 1.7, 0);
     wreck.add(rib);
+    ribs.push({ rib, radius });
   }
   const keel = new THREE.Mesh(new THREE.BoxGeometry(9, 0.35, 0.45), plank);
   keel.position.y = 0.1;
@@ -235,7 +240,23 @@ export function decorateBeach(scene, { rnd, getHeight, colliders, isBuilt }) {
     if (o.isMesh) o.castShadow = true;
   });
   scene.add(wreck);
-  colliders.push({ minX: wx - 4.2, maxX: wx + 4.2, minZ: wz - 3.4, maxZ: wz + 3.4 });
+  // Kleine Kreise genau entlang von Rippen, Kiel und Mast
+  wreck.updateMatrixWorld(true);
+  const p = new THREE.Vector3();
+  const follow = (mesh, local, r, thick, tall) => {
+    mesh.localToWorld(p.copy(local));
+    const ground = getHeight(p.x, p.z);
+    if (p.y + thick < ground + 0.05 || p.y - thick > ground + 1.85) return;
+    colliders.push({ x: p.x, z: p.z, r, top: tall ? undefined : p.y + thick });
+  };
+  for (const { rib, radius } of ribs) {
+    for (let k = 0; k <= 24; k++) {
+      const a = (k / 24) * Math.PI;
+      follow(rib, new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0), 0.14, 0.14);
+    }
+  }
+  for (let k = 0; k <= 24; k++) follow(keel, new THREE.Vector3(-4.35 + k * 0.3625, 0, 0), 0.24, 0.175);
+  for (let y = -2.7; y < 2.7; y += 0.2) follow(mast, new THREE.Vector3(0, y, 0), 0.18, 0.05, true);
 
   // --- Dichter Wald hinter der Grenze, damit die Insel nicht einfach aufhört ---
   const outside = () => {

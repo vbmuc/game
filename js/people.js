@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { BEACH_FINDS, HELPER_ZONES, ITEMS, pickWeighted } from './data.js';
+import { distanceTo, floorAt, hitsAny, moveAround } from './collide.js';
 import { createItemModel, enableShadows } from './models.js';
 
 const std = (color, roughness = 0.7) => new THREE.MeshStandardMaterial({ color, roughness });
@@ -46,19 +47,46 @@ export function createPerson(seed) {
   return { group: g, legs, arms, body };
 }
 
-// Ein Fund, passend zu Können (Stufe) und Gebiet
-function rollFind(level, luck) {
-  const pool = BEACH_FINDS.filter((f) => f.tier <= level + 1).map((f) => ({
-    id: f.id,
-    weight: f.weight + f.proWeight * luck * 0.6,
-  }));
-  return pickWeighted(pool).id;
+const RADIUS = 0.3;
+const zoneOf = (h) => HELPER_ZONES[h.zone] || HELPER_ZONES.near;
+const walkSpeed = (h) => 4.4 + h.level * 0.5;
+const digTime = (h) => (6.5 - h.level * 0.8) / h.speed;
+// Chance auf einen zweiten und danach auf einen dritten Fund im selben Loch
+const secondChance = (h) => Math.min(1, zoneOf(h).extra + h.level * 0.12);
+const thirdChance = (h) => h.level * 0.1;
+
+// Welche Funde sind für Können (Stufe), Gespür und Gebiet möglich?
+function findPool(h) {
+  const luck = zoneOf(h).luck + h.luck + h.level * 0.1;
+  return BEACH_FINDS.filter((f) => f.tier <= h.level + 2).map((f) => ({ id: f.id, weight: f.weight + f.proWeight * luck }));
+}
+
+function rollFinds(h) {
+  const n = Math.random() >= secondChance(h) ? 1 : Math.random() >= thirdChance(h) ? 2 : 3;
+  return Array.from({ length: n }, () => pickWeighted(findPool(h)).id);
+}
+
+// Ehrliche Schätzung fürs Büro: Hin- und Rückweg, Graben, Mehrfachfunde
+export function helperForecast(h, home) {
+  const z = zoneOf(h);
+  let path = 0;
+  for (let i = 0; i < 100; i++) {
+    const x = z.minX + ((i % 10) + 0.5) * 0.1 * (z.maxX - z.minX);
+    const y = z.minZ + (Math.floor(i / 10) + 0.5) * 0.1 * (z.maxZ - z.minZ);
+    path += Math.hypot(x - home.x, y - home.z) / 100;
+  }
+  const seconds = (2 * path * 1.03) / walkSpeed(h) + digTime(h);
+  const perHole = 1 + secondChance(h) * (1 + thirdChance(h));
+  const finds = (60 / seconds) * perHole;
+  const pool = findPool(h);
+  const sum = pool.reduce((a, f) => a + f.weight, 0);
+  return { finds, value: (finds * pool.reduce((a, f) => a + f.weight * ITEMS[f.id].value, 0)) / sum };
 }
 
 export function createHelperCrew({ scene, getHeight, colliders, home, onDeliver, canDig, onDigStrike }) {
   const crew = new Map();
 
-  const blocked = (x, z) => colliders.some((c) => x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5);
+  const blocked = (x, z) => hitsAny(colliders, x, z, 0.6);
 
   function randomSpot(zoneId) {
     const z = HELPER_ZONES[zoneId] || HELPER_ZONES.near;
@@ -84,7 +112,7 @@ export function createHelperCrew({ scene, getHeight, colliders, home, onDeliver,
       const z = home.z + Math.floor(i / 4) * 0.9;
       mesh.group.position.set(x, getHeight(x, z), z);
       scene.add(mesh.group);
-      crew.set(h.id, { mesh, mode: 'choose', target: null, t: 0, carry: null, strike: 0 });
+      crew.set(h.id, { mesh, mode: 'choose', target: null, t: 0, carry: null, strike: 0, side: 1, best: Infinity, stuck: 0 });
     });
   }
 
@@ -93,13 +121,50 @@ export function createHelperCrew({ scene, getHeight, colliders, home, onDeliver,
     const dx = target.x - p.x;
     const dz = target.z - p.z;
     const d = Math.hypot(dx, dz);
-    if (d < 0.35) return true;
+    if (d < 0.35) {
+      c.goal = null;
+      return true;
+    }
+    // Neues Ziel oder näher dran als je zuvor: alles gut, sonst steckt er fest
+    if (c.goal !== target.x + target.z || d < c.best - 0.3) {
+      c.goal = target.x + target.z;
+      c.best = d;
+      c.stuck = 0;
+    } else c.stuck += dt;
+
     const step = Math.min(d, speed * dt);
-    p.x += (dx / d) * step;
-    p.z += (dz / d) * step;
-    p.y = getHeight(p.x, p.z);
-    c.mesh.group.rotation.y = Math.atan2(dx, dz);
+    const aim = Math.atan2(dx, dz);
+    let dir = aim;
+    if (c.stuck > 6) {
+      // Notlösung: geradewegs hindurch, damit niemand für immer hängen bleibt
+      p.x += Math.sin(aim) * step;
+      p.z += Math.cos(aim) * step;
+    } else {
+      dir = steer(c, p, aim, Math.min(d, 1.1));
+      moveAround(colliders, p, Math.sin(dir) * step, Math.cos(dir) * step, RADIUS, p.y);
+    }
+    p.y = floorAt(colliders, p.x, p.z, 0.1, p.y, getHeight(p.x, p.z));
+    const turn = Math.atan2(Math.sin(dir - c.mesh.group.rotation.y), Math.cos(dir - c.mesh.group.rotation.y));
+    c.mesh.group.rotation.y += turn * Math.min(1, dt * 10);
     return false;
+  }
+
+  // Schaut voraus und weicht zur Seite aus, die zuletzt frei war
+  function steer(c, p, aim, look) {
+    const near = colliders.filter((k) => distanceTo(k, p.x, p.z) < look + RADIUS && !(k.top < p.y + 0.35));
+    const free = (a) => [0.45, 1].every((f) => !hitsAny(near, p.x + Math.sin(a) * look * f, p.z + Math.cos(a) * look * f, RADIUS + 0.05));
+    if (!near.length || free(aim)) return aim;
+    for (let k = 1; k <= 8; k++) {
+      for (const side of [c.side, -c.side]) {
+        // Erst nach einer Weile die andere Seite versuchen, sonst pendelt er
+        if (side !== c.side && k < 5) continue;
+        const a = aim + side * k * 0.35;
+        if (!free(a)) continue;
+        c.side = side;
+        return a;
+      }
+    }
+    return aim;
   }
 
   function update(dt, elapsed, helpers) {
@@ -109,7 +174,7 @@ export function createHelperCrew({ scene, getHeight, colliders, home, onDeliver,
       const { legs, arms, body, group } = c.mesh;
       let walking = false;
       let digging = false;
-      const speed = 2.4 + h.level * 0.5;
+      const speed = walkSpeed(h);
 
       if (h.paused || !canDig()) {
         walking = !walk(c, { x: home.x + (h.look % 5) * 0.7, z: home.z }, speed, dt);
@@ -129,24 +194,26 @@ export function createHelperCrew({ scene, getHeight, colliders, home, onDeliver,
       } else if (c.mode === 'dig') {
         digging = true;
         c.t += dt;
-        const strike = Math.floor(c.t / 0.8);
+        const strike = Math.floor(c.t / 0.5);
         if (strike > c.strike) {
           c.strike = strike;
           onDigStrike(group.position);
         }
-        if (c.t >= (14 - h.level * 2.5) / h.speed) {
-          c.carry = rollFind(h.level, (HELPER_ZONES[h.zone] || HELPER_ZONES.near).luck + h.luck);
-          const m = createItemModel(c.carry);
-          m.position.set(0, 1.0, 0.42);
-          m.scale.setScalar(ITEMS[c.carry].tier ? 1 : 1.1);
-          group.add(m);
-          c.carryMesh = m;
+        if (c.t >= digTime(h)) {
+          c.carry = rollFinds(h);
+          c.carryMesh = new THREE.Group();
+          c.carry.forEach((id, i) => {
+            const m = createItemModel(id);
+            m.position.set(0, 1.0 + i * 0.28, 0.42);
+            c.carryMesh.add(m);
+          });
+          group.add(c.carryMesh);
           c.mode = 'deliver';
         }
       } else if (c.mode === 'deliver') {
         walking = true;
         if (walk(c, home, speed, dt)) {
-          onDeliver(c.carry, h);
+          if (c.carry) c.carry.forEach((id) => onDeliver(id, h));
           if (c.carryMesh) group.remove(c.carryMesh);
           c.carry = null;
           c.carryMesh = null;
@@ -154,10 +221,10 @@ export function createHelperCrew({ scene, getHeight, colliders, home, onDeliver,
         }
       }
 
-      const swing = walking ? Math.sin(elapsed * speed * 3.2 + h.look) * 0.6 : 0;
+      const swing = walking ? Math.sin(elapsed * (5 + speed * 1.1) + h.look) * 0.6 : 0;
       legs[0].rotation.x = swing;
       legs[1].rotation.x = -swing;
-      const chop = digging ? Math.sin(elapsed * 7.8) : 0;
+      const chop = digging ? Math.sin(elapsed * 12.6) : 0;
       body.rotation.x = digging ? 0.38 + chop * 0.14 : 0;
       arms[0].rotation.x = digging ? -0.9 + chop * 0.5 : -swing * 0.8;
       arms[1].rotation.x = digging ? -0.9 + chop * 0.6 : c.carry ? -1.2 : swing * 0.8;

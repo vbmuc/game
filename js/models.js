@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ITEMS } from './data.js';
+import { createMachineModel, setMachineEnvMap } from './machines.js';
+
+export { createMachineModel };
 
 // ------------------------------------------------------------
 // Prozedurale Texturen (werden beim Start auf Canvas gemalt)
@@ -202,6 +205,7 @@ let itemEnv = null;
 
 export function setItemEnvMap(texture) {
   itemEnv = texture;
+  setMachineEnvMap(texture);
 }
 
 function mat(color, metalness = 0.5, roughness = 0.45, extra = {}) {
@@ -321,6 +325,25 @@ function detector(g, pro) {
   for (const x of [-0.026, 0.026]) add(coil, box(0.012, 0.055, 0.035), black, x, 0.035, 0.03);
   g.add(coil);
 }
+
+// Barren: Trapez mit gebrochenen Kanten, zwei unten und einer quer obendrauf
+function ingots(g, metal) {
+  const s = new THREE.Shape();
+  s.moveTo(-0.075, 0);
+  s.lineTo(0.075, 0);
+  s.lineTo(0.05, 0.07);
+  s.lineTo(-0.05, 0.07);
+  s.closePath();
+  const bar = new THREE.ExtrudeGeometry(s, { depth: 0.34, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 });
+  bar.translate(0, 0.012, -0.17);
+  const stamp = box(0.055, 0.012, 0.16);
+  for (const [x, y, ry] of [[-0.095, -0.1, 0], [0.095, -0.1, 0], [0, -0.006, Math.PI / 2 - 0.25]]) {
+    add(g, bar, metal, x, y, 0, 0, ry, 0);
+    add(g, stamp, metal, x, y + 0.095, 0, 0, ry, 0);
+  }
+}
+
+const INGOT_COLORS = { barren_eisen: '#8d96a3', barren_alu: '#eef4fb', barren_kupfer: '#e8833f', barren_messing: '#f2c14e' };
 
 // ------------------------------------------------------------
 // Gegenstände
@@ -472,136 +495,14 @@ function buildItemModel(id, textures) {
       add(g, box(0.15, 0.045, 0.15), dark);
       for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) add(g, torus(0.04, 0.012), main, x * 0.17, 0, z * 0.17, Math.PI / 2);
       break;
+    case 'barren_eisen':
+    case 'barren_alu':
+    case 'barren_kupfer':
+    case 'barren_messing':
+      ingots(g, mat(INGOT_COLORS[id], 1.0, id === 'barren_eisen' ? 0.3 : 0.2));
+      break;
     default:
       add(g, new THREE.DodecahedronGeometry(0.16, 0), main);
-  }
-
-  return enableShadows(g);
-}
-
-// ------------------------------------------------------------
-// Fabrik-Maschinen (Raster 2 x 2 m, Vorderseite zeigt nach +z)
-// ------------------------------------------------------------
-
-function beltTexture() {
-  const c = makeCanvas();
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#23272e';
-  ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-  ctx.strokeStyle = '#e5b80b';
-  ctx.lineWidth = 12;
-  for (let y = 0; y <= TEX_SIZE; y += 128) {
-    ctx.beginPath();
-    ctx.moveTo(78, y + 20);
-    ctx.lineTo(128, y + 64);
-    ctx.lineTo(178, y + 20);
-    ctx.stroke();
-  }
-  const t = toTexture(c, true);
-  t.repeat.set(1, 2);
-  return t;
-}
-
-function addBelt(g) {
-  const frame = mat('#475569', 0.8, 0.35);
-  const beltTex = beltTexture();
-  g.userData.beltTex = beltTex;
-  g.userData.rollers = [];
-  add(g, box(1.36, 0.12, 2.0), frame, 0, 0.36, 0);
-  const top = new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.7, metalness: 0.15 });
-  add(g, new THREE.PlaneGeometry(1.2, 2.0), top, 0, 0.425, 0, -Math.PI / 2, 0, Math.PI);
-  for (const x of [-0.68, 0.68]) {
-    add(g, box(0.09, 0.16, 2.0), mat('#94a3b8', 0.9, 0.25), x, 0.47, 0);
-    for (const z of [-0.8, 0.8]) add(g, box(0.1, 0.34, 0.1), frame, x * 0.95, 0.17, z);
-  }
-  for (const z of [-0.93, 0.93]) {
-    const roller = new THREE.Group();
-    roller.position.set(0, 0.36, z);
-    add(roller, cyl(0.075, 0.075, 1.44, 16), mat('#cbd5e1', 0.9, 0.2), 0, 0, 0, 0, 0, Math.PI / 2);
-    add(roller, box(1.46, 0.03, 0.16), frame);
-    g.add(roller);
-    g.userData.rollers.push(roller);
-  }
-}
-
-function addBase(g, color) {
-  add(g, box(1.8, 0.14, 1.8), mat('#2b3038', 0.75, 0.4), 0, 0.07, 0);
-  add(g, box(1.5, 0.05, 1.5), mat(color, 0.55, 0.38), 0, 0.165, 0);
-  for (const x of [-0.78, 0.78]) {
-    for (const z of [-0.78, 0.78]) add(g, cyl(0.06, 0.06, 0.05, 8), mat('#cbd5e1', 0.9, 0.25), x, 0.165, z);
-  }
-}
-
-export function createMachineModel(id, textures) {
-  const g = new THREE.Group();
-  const color = (ITEMS[id] && ITEMS[id].color) || '#64748b';
-  const paint = mat(color, 0.55, 0.35);
-  const dark = mat('#1f242b', 0.7, 0.4);
-  const steel = mat('#cbd5e1', 0.9, 0.25);
-
-  if (id === 'conveyor') {
-    addBelt(g);
-  } else if (id === 'drill_rig') {
-    addBase(g, color);
-    for (const x of [-0.6, 0.6]) {
-      for (const z of [-0.6, 0.6]) add(g, cyl(0.06, 0.06, 1.9, 12), steel, x, 1.1, z);
-    }
-    add(g, box(1.45, 0.2, 1.45), paint, 0, 2.1, 0);
-    add(g, cyl(0.34, 0.34, 0.42), dark, 0, 1.78, 0);
-    add(g, sphere(0.1), glow('#f97316'), 0, 2.32, 0);
-    const auger = new THREE.Group();
-    auger.position.set(0, 0.75, 0);
-    add(auger, cyl(0.09, 0.09, 1.4, 16), steel, 0, 0.3, 0);
-    for (let i = 0; i < 5; i++) add(auger, torus(0.2 - i * 0.02, 0.035), paint, 0, 0.5 - i * 0.2, 0, Math.PI / 2 + 0.22);
-    add(auger, new THREE.ConeGeometry(0.16, 0.3, 16), steel, 0, -0.5, 0, Math.PI);
-    g.add(auger);
-    g.userData.auger = auger;
-  } else if (id === 'extractor') {
-    addBase(g, color);
-    add(g, cyl(0.42, 0.52, 0.34), dark, 0, 0.36, 0);
-    const turret = new THREE.Group();
-    turret.position.set(0, 0.55, 0);
-    add(turret, cyl(0.34, 0.34, 0.18), paint);
-    const arm1 = new THREE.Group();
-    arm1.position.set(0, 0.08, 0);
-    arm1.rotation.x = 0.25;
-    add(arm1, box(0.18, 0.9, 0.18), paint, 0, 0.45, 0);
-    add(arm1, cyl(0.14, 0.14, 0.3), dark, 0, 0.9, 0, 0, 0, Math.PI / 2);
-    const arm2 = new THREE.Group();
-    arm2.position.set(0, 0.9, 0);
-    arm2.rotation.x = -0.3;
-    add(arm2, box(0.14, 0.14, 0.85), paint, 0, 0, -0.42);
-    add(arm2, cyl(0.1, 0.1, 0.2), dark, 0, 0, -0.85);
-    for (const x of [-0.11, 0.11]) add(arm2, box(0.05, 0.3, 0.07), steel, x, -0.22, -0.85, 0, 0, x * 1.8);
-    arm1.add(arm2);
-    turret.add(arm1);
-    g.add(turret);
-    Object.assign(g.userData, { turret, arm1, arm2 });
-    add(g, box(0.7, 0.08, 0.4), steel, 0, 0.42, 0.72);
-  } else if (id === 'magnet_sorter' || id === 'optical_sorter') {
-    addBelt(g);
-    for (const x of [-0.82, 0.82]) add(g, box(0.14, 1.35, 0.3), paint, x, 0.68, 0);
-    add(g, box(1.8, 0.26, 0.5), paint, 0, 1.46, 0);
-    add(g, sphere(0.08), glow(color), 0, 1.66, 0);
-    if (id === 'magnet_sorter') {
-      add(g, cyl(0.34, 0.34, 0.24), dark, 0, 1.2, 0);
-      for (let i = 0; i < 3; i++) add(g, torus(0.35, 0.03), mat('#c86a3a', 0.9, 0.3), 0, 1.12 + i * 0.08, 0, Math.PI / 2);
-    } else {
-      add(g, box(0.5, 0.2, 0.36), dark, 0, 1.24, 0);
-      add(g, cyl(0.08, 0.08, 0.1), steel, 0, 1.1, 0);
-      const laserMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
-      g.userData.laser = add(g, new THREE.PlaneGeometry(1.2, 0.66), laserMat, 0, 0.76, 0);
-    }
-  } else if (id === 'shipper') {
-    addBelt(g);
-    for (const x of [-0.82, 0.82]) add(g, box(0.16, 1.2, 1.1), paint, x, 0.62, 0.3);
-    add(g, box(1.8, 0.45, 1.1), paint, 0, 1.4, 0.3);
-    add(g, box(1.5, 0.95, 0.1), dark, 0, 0.92, 0.84);
-    add(g, box(0.9, 0.2, 0.04), glow('#4ade80', 1.3), 0, 1.42, -0.27);
-    for (let i = -3; i <= 3; i++) add(g, box(0.15, 0.4, 0.02), mat('#14532d', 0.1, 0.8), i * 0.17, 0.98, -0.24);
-  } else {
-    addBase(g, color);
-    add(g, box(1, 1, 1), paint, 0, 0.7, 0);
   }
 
   return enableShadows(g);
