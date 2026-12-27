@@ -30,6 +30,7 @@ import {
 } from './models.js';
 
 import { audio } from './audio.js';
+import { setupDevMode } from './dev.js';
 import { buildBeachWorld, buildFactoryWorld } from './world.js';
 import { createShovel, createParticles, createClouds, createMarker, easeOutBack } from './effects.js';
 
@@ -1943,6 +1944,7 @@ function updatePlayer(dt) {
 // ------------------------------------------------------------
 
 function saveGame() {
+  if (devMode.isRestoring()) return;
   try {
     const payload = {
       state,
@@ -1995,6 +1997,7 @@ function loadGame() {
 
 function resetGame() {
   localStorage.removeItem(SAVE_KEY);
+  devMode.clearBackup();
   location.reload();
 }
 
@@ -2190,6 +2193,43 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (composer) composer.setSize(window.innerWidth, window.innerHeight);
 });
+
+// ------------------------------------------------------------
+// Entwickler-Testcode (siehe dev.js)
+// ------------------------------------------------------------
+
+function unlockAllForTesting() {
+  Object.assign(state.flags, {
+    foundStarter: true,
+    soldStarter: true,
+    hasDetector: true,
+    hasProDetector: true,
+    factoryUnlocked: true,
+    bigHallUnlocked: true,
+    hasDrilledOnce: true,
+    placedExtractor: true,
+    placedConveyor: true,
+    placedShipper: true,
+    builtDrone: true,
+    droneDelivered: true,
+  });
+  state.stats.beachFinds = Math.max(3, state.stats.beachFinds);
+  state.stats.handSold = Math.max(5, state.stats.handSold);
+  state.stats.autoShipped = Math.max(10, state.stats.autoShipped);
+  state.borehole.drillTier = 2;
+  beachWorld.starterPickup.visible = false;
+
+  addItem('detector_pro', 1);
+  for (const id of ['drill_rig', 'extractor', 'magnet_sorter', 'optical_sorter', 'shipper']) addItem(id, 5);
+  addItem('conveyor', 40);
+  for (const [id, need] of Object.entries(DRONE_RECIPE)) addItem(id, need * 2);
+  addMoney(100000);
+
+  if (digging) stopDig();
+  switchPhase('factory', true);
+}
+
+const devMode = setupDevMode({ saveKey: SAVE_KEY, unlockAll: unlockAllForTesting, saveGame, showToast });
 
 // ------------------------------------------------------------
 // Initialisierung & Haupt-Game-Loop
