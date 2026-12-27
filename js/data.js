@@ -3,7 +3,7 @@
 // ============================================================
 
 export const WORLD_CONFIG = {
-  factoryBuyCost: 350,
+  factoryBuyCost: 900,
   bigHallCost: 1800,
   detectorCost: 40,
   proDetectorCost: 140,
@@ -325,7 +325,7 @@ export const BOREHOLE_LAYERS = [
     name: 'Oberboden-Schutt',
     depthFrom: 0,
     depthTo: 12,
-    reserve: 36,
+    reserve: 24,
     color: '#8c6d4f',
     minDrillTier: 1,
     loot: [
@@ -341,7 +341,7 @@ export const BOREHOLE_LAYERS = [
     name: 'Alte Werkstattschicht',
     depthFrom: 12,
     depthTo: 28,
-    reserve: 45,
+    reserve: 30,
     color: '#5f564b',
     minDrillTier: 1,
     loot: [
@@ -401,6 +401,7 @@ export const SHOP_CATALOG = {
   beach: [
     {
       id: 'buy_detector_basic',
+      needs: 'buy_detector',
       itemId: 'detector_basic',
       name: 'Metalldetektor Mk.I',
       price: WORLD_CONFIG.detectorCost,
@@ -410,28 +411,29 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_detector_pro',
+      needs: 'buy_pro',
       itemId: 'detector_pro',
       name: 'Profi-Detektor Mk.II',
       price: WORLD_CONFIG.proDetectorCost,
       type: 'tool',
       once: true,
-      requiresFlag: 'hasDetector',
       desc: 'Erhöht Scan-Radius und Chance auf Silber-Uhrwerke, Platinen & Turbinen.',
     },
     {
       id: 'buy_factory_license',
+      needs: 'buy_factory',
       itemId: null,
       name: 'Eigene Fabrikhalle kaufen',
       price: WORLD_CONFIG.factoryBuyCost,
       type: 'unlock_factory',
       once: true,
-      requiresFlag: 'hasDetector',
       desc: 'Schaltet den Umzug in deine erste Werkstatt mit Bohrloch, Greifarmen, Förderbändern & Drohnen frei!',
     },
   ],
   factory: [
     {
       id: 'buy_conveyor',
+      needs: 'conveyor',
       itemId: 'conveyor',
       name: 'Förderband',
       price: 35,
@@ -440,6 +442,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_extractor',
+      needs: 'extractor',
       itemId: 'extractor',
       name: 'Greifarm-Extraktor',
       price: 120,
@@ -448,6 +451,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_drill_rig',
+      needs: 'deep_drill',
       itemId: 'drill_rig',
       name: 'Schrott-Bohranlage',
       price: 165,
@@ -456,6 +460,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_magnet',
+      needs: 'deep_drill',
       itemId: 'magnet_sorter',
       name: 'Magnetabscheider',
       price: 110,
@@ -464,6 +469,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_optical',
+      needs: 'deep_drill',
       itemId: 'optical_sorter',
       name: 'Optischer Sortierer',
       price: 195,
@@ -472,6 +478,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_shipper',
+      needs: 'shipper',
       itemId: 'shipper',
       name: 'Versandstation',
       price: 140,
@@ -480,6 +487,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_deep_drill',
+      needs: 'deep_drill',
       itemId: null,
       name: 'Tiefen-Bohrkopf (Tier 2)',
       price: WORLD_CONFIG.deepDrillCost,
@@ -489,6 +497,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_new_borehole',
+      needs: 'hand_loot',
       itemId: null,
       name: 'Neues Bohrloch erschließen',
       price: WORLD_CONFIG.newBoreholeCost,
@@ -498,6 +507,7 @@ export const SHOP_CATALOG = {
     },
     {
       id: 'buy_big_hall',
+      needs: 'big_hall',
       itemId: null,
       name: 'Große Fabrikhalle öffnen',
       price: WORLD_CONFIG.bigHallCost,
@@ -517,54 +527,28 @@ export const INITIAL_ORDERS = [
   { id: 'ord_5', title: 'Tiefenschicht-Export', req: { titan_gear: 2, gold_cpu: 1 }, reward: 490, droneBonus: 140, done: false },
 ];
 
-// Geführte Story-Hinweise oben auf dem Bildschirm
+// Feste Reihenfolge: Jeder Schritt schaltet erst den nächsten frei.
+// done(state) = erledigt, progress = Zähler, target = Ziel für den Pfeil
 export const STORY_STEPS = [
-  {
-    id: 'find_starter',
-    title: 'Kapitel 1 · Am Meer',
-    text: 'Etwas Goldenes glitzert im Sand vor dir! Geh hin und hebe es mit [E] auf.',
-  },
-  {
-    id: 'sell_starter',
-    title: 'Kapitel 1 · Der erste Fund',
-    text: 'Das sieht richtig wertvoll aus! Bring es zum Strand-Kiosk und drücke [E], um es zu verkaufen.',
-  },
-  {
-    id: 'buy_detector',
-    title: 'Kapitel 1 · Die Idee',
-    text: 'Du willst mehr finden! Kaufe im Strand-Kiosk einen Metalldetektor (40 €).',
-  },
-  {
-    id: 'beach_hunt',
-    title: 'Kapitel 2 · Schatzsuche',
-    text: 'Wähle den Detektor in der Hotbar [1–0] und laufe über den Strand. Piept es schnell? Drücke [E] zum Graben!',
-  },
-  {
-    id: 'buy_factory',
-    title: 'Kapitel 2 · Großer Traum',
-    text: 'Sammle genug Schätze für deine eigene Fabrikhalle (350 €) und kaufe sie am Strand-Kiosk!',
-  },
-  {
-    id: 'factory_drill',
-    title: 'Kapitel 3 · Die Fabrik',
-    text: 'Geh zum Bohrloch in der Halle! Drücke [E] am Bohrer-Terminal, um tiefer zu bohren und Schrott freizulegen.',
-  },
-  {
-    id: 'factory_automate',
-    title: 'Kapitel 4 · Automatisierung',
-    text: 'Kaufe im Shop draußen einen Greifarm-Extraktor & ein Förderband, um Schrott direkt aus dem Loch zu ziehen.',
-  },
-  {
-    id: 'factory_drone',
-    title: 'Kapitel 5 · Eigene Drohne',
-    text: 'Sammle Rahmen, Platine, 2× Motor & Akku und baue an der Werkbank deine erste Lieferdrohne!',
-  },
-  {
-    id: 'factory_big_hall',
-    title: 'Kapitel 6 · Expansion',
-    text: 'Schalte die Große Fabrikhalle (1.800 €) frei oder dringe mit dem Tiefen-Bohrkopf bis 80 m vor!',
-  },
+  { id: 'find_starter', title: 'Kapitel 1 · Am Meer', text: 'Etwas glitzert im Sand! Geh hin und hebe es mit [E] auf.', target: 'starter', done: (s) => s.flags.foundStarter },
+  { id: 'sell_starter', title: 'Kapitel 1 · Der erste Fund', text: 'Bring das Relikt zum Strand-Kiosk und verkaufe es.', target: 'kiosk', done: (s) => s.flags.soldStarter },
+  { id: 'buy_detector', title: 'Kapitel 1 · Die Idee', text: 'Kaufe im Kiosk den Metalldetektor (40 €).', target: 'kiosk', done: (s) => s.flags.hasDetector },
+  { id: 'beach_dig', title: 'Kapitel 2 · Schatzsuche', text: 'Detektor in die Hand nehmen, Piepsen folgen und mit [E] ausgraben.', progress: (s) => [s.stats.beachFinds, 3], done: (s) => s.stats.beachFinds >= 3 },
+  { id: 'buy_pro', title: 'Kapitel 2 · Besseres Werkzeug', text: 'Verkaufe Funde und kaufe den Profi-Detektor (140 €).', target: 'kiosk', done: (s) => s.flags.hasProDetector },
+  { id: 'buy_factory', title: 'Kapitel 2 · Großer Traum', text: 'Spare 900 € und kaufe im Kiosk deine Fabrikhalle.', target: 'kiosk', progress: (s) => [s.money, 900], done: (s) => s.flags.factoryUnlocked },
+  { id: 'drill', title: 'Kapitel 3 · Die Fabrik', text: 'Starte den Bohrer am Terminal neben dem Loch mit [E].', target: 'terminal', done: (s) => s.flags.hasDrilledOnce },
+  { id: 'hand_loot', title: 'Kapitel 3 · Handarbeit', text: 'Zieh Schrott aus dem Loch und verkaufe 5 Teile an der Versandkiste.', target: 'crate', progress: (s) => [s.stats.handSold, 5], done: (s) => s.stats.handSold >= 5 },
+  { id: 'extractor', title: 'Kapitel 4 · Greifarm', text: 'Kaufe im Shop draußen einen Greifarm (120 €) und stell ihn ans Loch. Vorderseite weg vom Loch, [R] dreht.', target: 'shop', done: (s) => s.flags.placedExtractor },
+  { id: 'conveyor', title: 'Kapitel 4 · Förderband', text: 'Stell ein Förderband direkt vor den Greifarm.', target: 'shop', done: (s) => s.flags.placedConveyor },
+  { id: 'shipper', title: 'Kapitel 4 · Automatisch verkaufen', text: 'Stell eine Versandstation ans Ende deines Bandes.', target: 'shop', done: (s) => s.flags.placedShipper },
+  { id: 'auto_ship', title: 'Kapitel 4 · Es läuft!', text: 'Lass 10 Teile automatisch verkaufen. Bohre nach, wenn das Loch leer ist.', target: 'terminal', progress: (s) => [s.stats.autoShipped, 10], done: (s) => s.stats.autoShipped >= 10 },
+  { id: 'deep_drill', title: 'Kapitel 5 · Tiefer', text: 'Kaufe den Tiefen-Bohrkopf (260 €).', target: 'shop', done: (s) => s.borehole.drillTier >= 2 },
+  { id: 'big_hall', title: 'Kapitel 5 · Expansion', text: 'Öffne die Große Halle (1.800 €). Dort gibt es 50 % mehr beim automatischen Verkauf.', target: 'shop', progress: (s) => [s.money, 1800], done: (s) => s.flags.bigHallUnlocked },
+  { id: 'drone', title: 'Kapitel 6 · Eigene Drohne', text: 'Sammle Rahmen, Platine, 2 Motoren und Akku und baue die Drohne an der Werkbank.', target: 'bench', done: (s) => s.flags.builtDrone },
+  { id: 'delivery', title: 'Kapitel 6 · Erste Lieferung', text: 'Öffne mit [M] die Aufträge, sammle die Teile und lass die Drohne liefern.', done: (s) => s.flags.droneDelivered },
+  { id: 'done', title: 'Geschafft!', text: 'Deine Schrott-Fabrik läuft. Baue sie weiter aus!', done: () => false },
 ];
+
 
 // Hilfsfunktion: gewichteter Zufallseintrag
 export function pickWeighted(list, weightKey = 'weight') {
@@ -597,6 +581,8 @@ export function createInitialState() {
       placedExtractor: false,
       placedConveyor: false,
       builtDrone: false,
+      placedShipper: false,
+      droneDelivered: false,
     },
     stats: {
       beachFinds: 0,
@@ -604,6 +590,8 @@ export function createInitialState() {
       scrapSold: 0,
       totalEarned: 0,
       dronesCount: 0,
+      handSold: 0,
+      autoShipped: 0,
     },
     borehole: {
       depth: 0,          // aktuelle Bohrtiefe in Metern

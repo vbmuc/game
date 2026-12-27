@@ -29,6 +29,7 @@ import {
 
 import { audio } from './audio.js';
 import { buildBeachWorld, buildFactoryWorld } from './world.js';
+import { createShovel, createParticles, createClouds, createMarker, easeOutBack } from './effects.js';
 
 const SAVE_KEY = 'scrapsort_beach_to_factory_v1';
 
@@ -178,6 +179,12 @@ let ghostPos = { gx: 0, gz: 0, valid: false };
 let drillAnim = 0;
 let lastShipToastTs = 0;
 let popupTimeout = null;
+let digging = null;
+let digCooldown = 0;
+const particles = createParticles();
+const updateClouds = createClouds(beachWorld.scene);
+const marker = createMarker();
+const spawning = [];
 let autoSaveTimer = 0;
 
 const raycaster = new THREE.Raycaster();
@@ -283,46 +290,55 @@ function addMoney(amount) {
   updateStoryProgress();
 }
 
+// Teile für die erste Drohne werden nicht verkauft
+function reservedCount(id) {
+  return state.flags.builtDrone ? 0 : DRONE_RECIPE[id] || 0;
+}
+
+function getSellList() {
+  const keep = {};
+  const list = [];
+  for (const arr of [state.hotbar, state.bag]) {
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      const def = s && ITEMS[s.id];
+      if (!def || !(def.value > 0) || !['relic', 'scrap', 'part'].includes(def.category)) continue;
+      const hold = Math.min(s.count, reservedCount(s.id) - (keep[s.id] || 0));
+      keep[s.id] = (keep[s.id] || 0) + Math.max(0, hold);
+      const n = s.count - Math.max(0, hold);
+      if (n > 0) list.push({ arr, i, n, def });
+    }
+  }
+  return list;
+}
+
 function getSellableSummary() {
   let total = 0;
   let pieces = 0;
-  const sellCats = new Set(['relic', 'scrap']);
-  for (const arr of [state.hotbar, state.bag]) {
-    for (const s of arr) {
-      if (!s) continue;
-      const def = ITEMS[s.id];
-      if (def && def.value > 0 && sellCats.has(def.category)) {
-        total += def.value * s.count;
-        pieces += s.count;
-      }
-    }
+  for (const { n, def } of getSellList()) {
+    total += def.value * n;
+    pieces += n;
   }
   return { total, pieces };
 }
 
-function sellAllRelicsAndScrap(includeParts = false) {
+function sellAllRelicsAndScrap() {
   let earned = 0;
   let sold = 0;
-  const cats = includeParts ? new Set(['relic', 'scrap', 'part']) : new Set(['relic', 'scrap']);
-
-  for (const arr of [state.hotbar, state.bag]) {
-    for (let i = 0; i < arr.length; i++) {
-      const s = arr[i];
-      if (!s) continue;
-      const def = ITEMS[s.id];
-      if (def && def.value > 0 && cats.has(def.category)) {
-        earned += def.value * s.count;
-        sold += s.count;
-        if (s.id === 'shiny_relic') state.flags.soldStarter = true;
-        arr[i] = null;
-      }
-    }
+  for (const { arr, i, n, def } of getSellList()) {
+    earned += def.value * n;
+    sold += n;
+    if (def.id === 'shiny_relic') state.flags.soldStarter = true;
+    arr[i].count -= n;
+    if (arr[i].count <= 0) arr[i] = null;
   }
 
   if (sold > 0) {
     state.stats.scrapSold += sold;
+    if (state.phase === 'factory') state.stats.handSold += sold;
     addMoney(earned);
     audio.playCash();
+    floatText(`+${earned} €`);
     showToast(`${sold} Teile verkauft: +${earned} €`, 'ok');
     refreshHotbarUI();
     updateHandViewModel();
@@ -334,32 +350,46 @@ function sellAllRelicsAndScrap(includeParts = false) {
   return earned;
 }
 
+function floatText(text) {
+  const div = document.createElement('div');
+  div.className = 'float-money';
+  div.textContent = text;
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 1400);
+}
+
+function hasRoomFor(itemId) {
+  const slots = [...state.hotbar, ...state.bag];
+  return slots.some((s) => s === null || (s.id === itemId && ITEMS[itemId].stackable));
+}
+
 // ------------------------------------------------------------
 // Story-Fortschritt & On-Screen-Hinweise
 // ------------------------------------------------------------
 
 function computeStoryIndex() {
-  const f = state.flags;
-  if (!f.foundStarter) return 0;
-  if (!f.soldStarter && !f.hasDetector) return 1;
-  if (!f.hasDetector) return 2;
-  if (!f.factoryUnlocked && state.money < WORLD_CONFIG.factoryBuyCost) return 3;
-  if (!f.factoryUnlocked) return 4;
-  if (!f.hasDrilledOnce) return 5;
-  if (!f.placedExtractor || !f.placedConveyor) return 6;
-  if (!f.builtDrone) return 7;
-  return 8;
+  const i = STORY_STEPS.findIndex((step) => !step.done(state));
+  return i === -1 ? STORY_STEPS.length - 1 : i;
+}
+
+function isUnlocked(offer) {
+  return !offer.needs || computeStoryIndex() >= STORY_STEPS.findIndex((s) => s.id === offer.needs);
 }
 
 function updateStoryProgress(silent = false) {
   const next = computeStoryIndex();
   if (next > state.storyIndex && !silent) {
     audio.playStoryStep();
+    const banner = document.getElementById('objective-banner');
+    banner.classList.remove('pulse');
+    void banner.offsetWidth;
+    banner.classList.add('pulse');
   }
   state.storyIndex = next;
-  const step = STORY_STEPS[Math.min(next, STORY_STEPS.length - 1)];
-  el.objTitle.textContent = step.title;
-  el.objText.textContent = step.text;
+  const step = STORY_STEPS[next];
+  const count = step.progress ? step.progress(state) : null;
+  el.objTitle.textContent = `${step.title} · Schritt ${next + 1}/${STORY_STEPS.length}`;
+  el.objText.textContent = count ? `${step.text} (${Math.min(count[0], count[1])}/${count[1]})` : step.text;
 }
 
 // ------------------------------------------------------------
@@ -482,6 +512,15 @@ function switchPhase(phase, resetPos = true) {
   updateStoryProgress(true);
 }
 
+function travelTo(phase) {
+  if (digging) stopDig();
+  const fade = document.getElementById('fade');
+  fade.classList.remove('run');
+  void fade.offsetWidth;
+  fade.classList.add('run');
+  switchPhase(phase, true);
+}
+
 // ------------------------------------------------------------
 // Strand-Mechanik: Vergrabene Schätze & Ausgraben
 // ------------------------------------------------------------
@@ -522,10 +561,12 @@ function createSandPitVisual(x, z) {
   g.add(hole, rim);
   beachWorld.scene.add(g);
   beachPits.push({ mesh: g, age: 0 });
+  const pit = g;
   if (beachPits.length > 18) {
     const old = beachPits.shift();
     beachWorld.scene.remove(old.mesh);
   }
+  return pit;
 }
 
 function spawnPopEffect(itemId, x, y, z, sceneRef) {
@@ -535,18 +576,69 @@ function spawnPopEffect(itemId, x, y, z, sceneRef) {
   popEffects.push({ mesh: m, sceneRef, age: 0, startY: y + 0.25 });
 }
 
-function digAtSpot(spotIndex, isPro) {
+// Ausgraben dauert: Schaufel, Sand und Ladebalken
+function startDig(spotIndex, isPro) {
   const spot = buriedSpots[spotIndex];
-  if (!spot) return;
+  if (!spot || digging || digCooldown > 0) return;
+  if (!hasRoomFor('eisen')) {
+    showToast('Inventar voll! Verkaufe zuerst etwas.', 'bad');
+    audio.playError();
+    return;
+  }
+  const pit = createSandPitVisual(spot.x, spot.z);
+  pit.scale.setScalar(0.15);
+  const shovel = createShovel();
+  handAnchor.add(shovel);
+  if (handModel) handModel.visible = false;
+  digging = { spot, isPro, pit, shovel, t: 0, strike: -1, duration: isPro ? 2.4 : 3.4 };
+  document.getElementById('dig-progress').classList.add('visible');
+}
 
-  handSwing = 1.0;
-  audio.playDig();
-  createSandPitVisual(spot.x, spot.z);
+function stopDig() {
+  handAnchor.remove(digging.shovel);
+  if (handModel) handModel.visible = true;
+  document.getElementById('dig-progress').classList.remove('visible');
+  digging = null;
+}
+
+function updateDig(dt) {
+  digCooldown = Math.max(0, digCooldown - dt);
+  if (!digging || activeModal !== null) return;
+  const d = digging;
+  d.t += dt;
+  const k = Math.min(1, d.t / d.duration);
+  const cycle = (d.t / 0.7) % 1;
+
+  // Einstechen (schnell), dann Sand nach hinten werfen
+  const stab = cycle < 0.4 ? cycle / 0.4 : 1 - (cycle - 0.4) / 0.6;
+  d.shovel.position.set(0.22 - stab * 0.06, -0.22 - stab * 0.2, -0.55 - stab * 0.25);
+  d.shovel.rotation.set(-0.25 - stab * 0.75, 0.25, cycle > 0.45 ? (cycle - 0.45) * 1.6 : 0);
+
+  const y = beachWorld.getHeight(d.spot.x, d.spot.z);
+  const strike = Math.floor(d.t / 0.7 - 0.4);
+  if (strike > d.strike && strike >= 0) {
+    d.strike = strike;
+    audio.playDig();
+    particles.burst(beachWorld.scene, d.spot.x, y + 0.08, d.spot.z, 0xd9be8f, 22, 2.4);
+  }
+  d.pit.scale.setScalar(0.15 + k * 0.85);
+  player.pitch += (-0.75 - player.pitch) * Math.min(1, dt * 3);
+
+  document.getElementById('dig-fill').style.width = `${Math.round(k * 100)}%`;
+  document.getElementById('dig-pct').textContent = `${Math.round(k * 100)} %`;
+  if (k >= 1) finishDig();
+}
+
+function finishDig() {
+  const { spot, isPro } = digging;
+  stopDig();
+  digCooldown = 0.8;
 
   const pick = pickWeighted(BEACH_FINDS, isPro ? 'proWeight' : 'weight');
   const def = ITEMS[pick.id];
   const y = beachWorld.getHeight(spot.x, spot.z);
   spawnPopEffect(pick.id, spot.x, y, spot.z, beachWorld.scene);
+  particles.burst(beachWorld.scene, spot.x, y + 0.2, spot.z, 0xfacc15, 14, 2.8);
 
   if (addItem(pick.id, 1)) {
     state.stats.beachFinds++;
@@ -555,7 +647,8 @@ function digAtSpot(spotIndex, isPro) {
     showItemPopup(pick.id);
   }
 
-  buriedSpots.splice(spotIndex, 1);
+  const index = buriedSpots.indexOf(spot);
+  if (index !== -1) buriedSpots.splice(index, 1);
   spawnBuriedSpot();
   updateStoryProgress();
   saveGame();
@@ -584,9 +677,12 @@ function runDrillCycle(power = 1, isAuto = false) {
   if (rem > 0) {
     const yieldCount = Math.min(rem, Math.max(1, Math.round((2 + bh.drillTier) * power)));
     const freeSpace = Math.max(0, 24 - bh.exposedScrap);
-    if (freeSpace <= 0 && isAuto) return false;
+    if (freeSpace <= 0) {
+      if (!isAuto) showToast('Das Loch ist voll. Hol erst Schrott heraus.', 'bad');
+      return false;
+    }
 
-    const gained = Math.min(yieldCount, Math.max(1, freeSpace));
+    const gained = Math.min(yieldCount, freeSpace);
     bh.layerRemaining[bh.layerIndex] = Math.max(0, rem - gained);
     bh.exposedScrap = Math.min(24, bh.exposedScrap + gained);
 
@@ -663,6 +759,10 @@ function placeMachineAt(id, gx, gz, rot, skipInventory = false) {
   });
 
   if (!skipInventory) {
+    mesh.scale.setScalar(0.01);
+    spawning.push({ mesh, t: 0 });
+    particles.burst(factoryWorld.scene, gx, 0.2, gz, 0x94a3b8, 20, 2.2);
+    if (id === 'shipper') state.flags.placedShipper = true;
     removeItem(id, 1);
     audio.playPlace();
     if (id === 'extractor') state.flags.placedExtractor = true;
@@ -838,11 +938,21 @@ function updateFactoryMachines(dt, elapsed) {
 
     if (m.id === 'shipper') {
       const def = ITEMS[it.id];
+      // Fehlende Drohnenteile wandern ins Inventar statt in den Verkauf
+      if (countItem(it.id) < reservedCount(it.id) && hasRoomFor(it.id)) {
+        addItem(it.id, 1);
+        showToast(`Für die Drohne aufgehoben: ${def.shortName}`, 'ok');
+        factoryWorld.scene.remove(it.mesh);
+        worldItems.splice(i, 1);
+        continue;
+      }
       const val = def ? def.value : 10;
-      const payout = Math.round(val * 1.1);
+      const payout = Math.round(val * (gx >= 14 ? 1.5 : 1.1));
+      particles.burst(factoryWorld.scene, it.pos.x, 1.1, it.pos.z, 0x4ade80, 8, 2);
       factoryWorld.scene.remove(it.mesh);
       worldItems.splice(i, 1);
       state.stats.scrapSold++;
+      state.stats.autoShipped++;
       addMoney(payout);
       const now = performance.now();
       if (now - lastShipToastTs > 1500) {
@@ -928,8 +1038,10 @@ function fulfillOrder(order, byDrone = false) {
     removeItem(id, req);
   }
   order.done = true;
+  if (byDrone) state.flags.droneDelivered = true;
   const total = order.reward + (byDrone ? order.droneBonus : 0);
   addMoney(total);
+  floatText(`+${total} €`);
   audio.playOrderComplete();
   showToast(
     byDrone
@@ -1149,11 +1261,12 @@ function renderShopModal() {
       (offer.id === 'buy_deep_drill' && state.borehole.drillTier >= 2) ||
       (offer.id === 'buy_big_hall' && state.flags.bigHallUnlocked);
 
-    const locked = offer.requiresFlag && !state.flags[offer.requiresFlag];
+    const locked = !owned && !isUnlocked(offer);
+    const lockStep = locked ? STORY_STEPS.findIndex((s) => s.id === offer.needs) + 1 : 0;
     const canAfford = state.money >= offer.price;
 
     const card = document.createElement('div');
-    card.className = 'shop-card';
+    card.className = locked ? 'shop-card locked' : 'shop-card';
     card.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px;">
         ${offer.itemId ? `<div class="slot-icon">${getItemIcon(offer.itemId)}</div>` : ''}
@@ -1163,7 +1276,7 @@ function renderShopModal() {
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:6px;">
         <span class="price-tag">${owned ? 'Freigeschaltet' : `${offer.price.toLocaleString('de-DE')} €`}</span>
         <button class="btn-primary" ${owned || locked || !canAfford ? 'disabled' : ''}>
-          ${owned ? 'Besitzt du' : locked ? 'Gesperrt' : 'Kaufen'}
+          ${owned ? 'Besitzt du' : locked ? `Ab Schritt ${lockStep}` : 'Kaufen'}
         </button>
       </div>
     `;
@@ -1171,6 +1284,11 @@ function renderShopModal() {
     const btn = card.querySelector('button');
     btn.addEventListener('click', () => {
       if (owned || locked || state.money < offer.price) return;
+      if (offer.itemId && !hasRoomFor(offer.itemId)) {
+        showToast('Inventar voll!', 'bad');
+        audio.playError();
+        return;
+      }
       state.money -= offer.price;
       el.moneyVal.textContent = `${state.money.toLocaleString('de-DE')} €`;
       audio.playBuy();
@@ -1187,7 +1305,7 @@ function renderShopModal() {
         state.flags.factoryUnlocked = true;
         showToast('Glückwunsch! Du ziehst in deine eigene Fabrikhalle um!', 'ok');
         closeAllModals(true);
-        switchPhase('factory', true);
+        travelTo('factory');
         audio.setAmbientPaused(false);
         requestLock();
         saveGame();
@@ -1240,7 +1358,8 @@ function renderWorkbenchModal() {
     `;
     el.benchRecipe.appendChild(card);
   }
-  el.btnCraftDrone.disabled = !canCraft;
+  el.btnCraftDrone.disabled = !canCraft || !state.flags.bigHallUnlocked;
+  el.btnCraftDrone.textContent = state.flags.bigHallUnlocked ? 'Lieferdrohne zusammenbauen' : 'Erst die Große Halle öffnen';
 }
 
 function setMenuTab(tab) {
@@ -1488,7 +1607,7 @@ function updateInteractionPrompt(dt) {
       if (!currentPrompt && bestIdx !== -1 && bestDist <= digRange) {
         currentPrompt = {
           text: '[E] / Klick — Hier im Sand graben!',
-          action: () => digAtSpot(bestIdx, isPro),
+          action: () => startDig(bestIdx, isPro),
         };
       }
     }
@@ -1579,7 +1698,7 @@ function updateInteractionPrompt(dt) {
   }
 
   el.toolMeter.classList.toggle('visible', showMeter);
-  if (currentPrompt && activeModal === null) {
+  if (currentPrompt && activeModal === null && !digging) {
     el.prompt.textContent = currentPrompt.text;
     el.prompt.classList.add('visible');
     el.crosshair.classList.add('active');
@@ -1613,6 +1732,7 @@ function updatePlayer(dt) {
   if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
 
+  if (digging) mx = mz = 0;
   const moving = mx !== 0 || mz !== 0;
   const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && moving && state.stamina > 2;
   if (wantsSprint) {
@@ -1710,6 +1830,12 @@ function loadGame() {
     state.borehole = Object.assign(createInitialState().borehole, data.state.borehole || {});
 
     if (state.flags.foundStarter) beachWorld.starterPickup.visible = false;
+    if (state.flags.factoryUnlocked) {
+      Object.assign(state.flags, { foundStarter: true, soldStarter: true, hasDetector: true, hasProDetector: true });
+      state.stats.beachFinds = Math.max(3, state.stats.beachFinds);
+      beachWorld.starterPickup.visible = false;
+    }
+    for (const o of state.orders) o.claimed = false;
 
     for (const m of data.machines || []) {
       if (ITEMS[m.id] && ITEMS[m.id].placeable) {
@@ -1764,7 +1890,7 @@ window.addEventListener('mousemove', (e) => {
 });
 
 el.canvas.addEventListener('mousedown', (e) => {
-  if (activeModal !== null) return;
+  if (activeModal !== null || digging) return;
   audio.unlock();
 
   if (e.button === 0) {
@@ -1804,7 +1930,7 @@ window.addEventListener('mouseup', () => {
 el.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('wheel', (e) => {
-  if (activeModal !== null) return;
+  if (activeModal !== null || digging) return;
   selectHotbarSlot(state.selectedSlot + (e.deltaY > 0 ? 1 : -1));
 });
 
@@ -1829,12 +1955,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (activeModal !== null) return;
 
-  if (e.code === 'Space' && player.onGround) {
+  if (e.code === 'Space' && player.onGround && !digging) {
     player.velY = 7.6;
     player.onGround = false;
     audio.playJump();
   }
-  if (e.code === 'KeyE' && currentPrompt) {
+  if (e.code === 'KeyE' && !e.repeat && !digging && currentPrompt) {
     currentPrompt.action();
   }
   if (e.code === 'KeyR') {
@@ -1849,7 +1975,7 @@ window.addEventListener('keydown', (e) => {
     bloomEnabled = !bloomEnabled;
     showToast(bloomEnabled ? 'Grafik: Kino-Bloom AN' : 'Grafik: Performance-Modus (Bloom AUS)', '');
   }
-  if (e.code.startsWith('Digit')) {
+  if (e.code.startsWith('Digit') && !digging) {
     const n = Number(e.code.replace('Digit', ''));
     selectHotbarSlot(n === 0 ? 9 : n - 1);
   }
@@ -1880,13 +2006,14 @@ el.btnTravelPhase.addEventListener('click', () => {
   audio.playClick();
   const next = state.phase === 'beach' ? 'factory' : 'beach';
   closeAllModals(true);
-  switchPhase(next, true);
+  travelTo(next);
   audio.setAmbientPaused(false);
   requestLock();
   saveGame();
 });
 
 el.btnCraftDrone.addEventListener('click', () => {
+  if (!state.flags.bigHallUnlocked) return;
   for (const [id, need] of Object.entries(DRONE_RECIPE)) {
     if (countItem(id) < need) {
       audio.playError();
@@ -1927,6 +2054,29 @@ updateHandViewModel();
 updateStoryProgress(true);
 openModal('start');
 
+function markerTarget() {
+  const step = STORY_STEPS[state.storyIndex];
+  const beach = state.phase === 'beach';
+  const beachTargets = { starter: beachWorld.starterPos, kiosk: beachWorld.kioskPos };
+  const factoryTargets = {
+    terminal: factoryWorld.drillTerminalPos,
+    crate: factoryWorld.shippingPos,
+    shop: factoryWorld.shopCounterPos,
+    bench: factoryWorld.workbenchPos,
+  };
+  return (beach ? beachTargets : factoryTargets)[step.target] || null;
+}
+
+function updateMarker(elapsed) {
+  const target = markerTarget();
+  marker.visible = !!target;
+  if (!target) return;
+  if (marker.parent !== activeWorld.scene) activeWorld.scene.add(marker);
+  const ground = state.phase === 'beach' ? beachWorld.getHeight(target.x, target.z) : 0;
+  marker.position.set(target.x, ground + (state.phase === 'beach' ? 4 : 3.3) + Math.sin(elapsed * 3) * 0.2, target.z);
+  marker.rotation.y = elapsed * 1.6;
+}
+
 const clock = new THREE.Clock();
 
 function animate() {
@@ -1935,9 +2085,20 @@ function animate() {
   const elapsed = clock.elapsedTime;
 
   updatePlayer(dt);
+  if (state.phase === 'beach') updateDig(dt);
+  particles.update(dt);
+  updateMarker(elapsed);
+
+  for (let i = spawning.length - 1; i >= 0; i--) {
+    const s = spawning[i];
+    s.t = Math.min(1, s.t + dt * 2.6);
+    s.mesh.scale.setScalar(Math.max(0.01, easeOutBack(s.t)));
+    if (s.t >= 1) spawning.splice(i, 1);
+  }
 
   if (state.phase === 'beach') {
     beachWorld.update(dt, elapsed);
+    updateClouds(dt);
   } else {
     if (drillAnim > 0) drillAnim = Math.max(0, drillAnim - dt * 1.4);
     factoryWorld.update(dt, elapsed, state.flags.bigHallUnlocked, drillAnim);
@@ -1949,11 +2110,12 @@ function animate() {
   for (let i = popEffects.length - 1; i >= 0; i--) {
     const p = popEffects[i];
     p.age += dt;
-    p.mesh.position.y = p.startY + p.age * 1.15;
+    // Fund steigt auf, dreht sich und verschwindet dann
+    p.mesh.position.y = p.startY + Math.min(1, p.age * 1.6) * 0.8;
     p.mesh.rotation.y += dt * 4.5;
-    const sc = Math.max(0.01, 1 - p.age / 1.1);
+    const sc = p.age < 0.35 ? easeOutBack(p.age / 0.35) * 1.5 : p.age < 1.4 ? 1.5 : Math.max(0.01, 1.5 * (1 - (p.age - 1.4) / 0.4));
     p.mesh.scale.setScalar(sc);
-    if (p.age >= 1.1) {
+    if (p.age >= 1.8) {
       p.sceneRef.remove(p.mesh);
       popEffects.splice(i, 1);
     }
