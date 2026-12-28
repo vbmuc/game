@@ -4,7 +4,7 @@
 // ============================================================
 
 import * as THREE from 'three';
-import { BOREHOLE_LAYERS } from './data.js';
+import { BOREHOLE_LAYERS, WORLD_CONFIG } from './data.js';
 import { enableShadows } from './models.js';
 import { Batch, mergeStatic } from './hall-batch.js';
 import { canvasTex, createFloor, createHallMaterials } from './hall-textures.js';
@@ -163,7 +163,7 @@ export function buildWarehouse(scene, textures, colliders, createSignMesh) {
 
   const gateCol = collide(GATE.x, HALL.z0, GATE.w, 0.4);
   const hallCol = collide(HALL.divX, DOOR.z, 0.3, DOOR.w);
-  const forSale = sign('ZU VERKAUFEN', '2.500 € · [E]', 3.6, 1.15, GATE.x, 2.4, HALL.z0 - 0.3, Math.PI, {
+  const forSale = sign('ZU VERKAUFEN', `${WORLD_CONFIG.factoryBuyCost.toLocaleString('de-DE')} € · [E]`, 3.6, 1.15, GATE.x, 2.4, HALL.z0 - 0.3, Math.PI, {
     bg: '#7f1d1d', fg: '#ffffff', accent: '#facc15',
   });
 

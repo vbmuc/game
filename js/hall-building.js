@@ -3,6 +3,7 @@
 // ============================================================
 
 import * as THREE from 'three';
+import { WORLD_CONFIG } from './data.js';
 import { HALL, GATE, DOOR } from './hall-layout.js';
 import { tone } from './hall-batch.js';
 import { hazardTexture } from './hall-textures.js';
@@ -268,7 +269,7 @@ export function buildShell({ root, b, m, collide, sign }) {
   doorMesh.position.set(divX, DOOR.h, DOOR.z);
   doorMesh.castShadow = doorMesh.receiveShadow = true;
   root.add(gateMesh, doorMesh);
-  sign('GROSSE HALLE', '4.000 € AN DER TECHNIK-THEKE', 4.4, 1.1, divX - 0.22, 5.75, DOOR.z, -Math.PI / 2, {
+  sign('GROSSE HALLE', `${WORLD_CONFIG.bigHallCost.toLocaleString('de-DE')} € AN DER TECHNIK-THEKE`, 4.4, 1.1, divX - 0.22, 5.75, DOOR.z, -Math.PI / 2, {
     bg: '#111827', fg: '#fef08a', accent: '#ef4444',
   });
   return { gateMesh, doorMesh };
