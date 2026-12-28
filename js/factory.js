@@ -217,6 +217,14 @@ export function createFactory(cb) {
     m.holder = m.id === 'conveyor' && m.k !== 1 ? null : kept.find((it) => it.out < 0 && it.d > STOP + EPS) || null;
   }
 
+  // Über Bänder steigt man einfach hinweg, die großen Maschinen sind fest
+  function colliderFor(id, gx, gz) {
+    const flat = id === 'conveyor';
+    const w = flat ? 0.75 : 0.85;
+    const box = { minX: gx - w, maxX: gx + w, minZ: gz - w, maxZ: gz + w };
+    return flat ? { ...box, top: FY + 0.55, step: 0.6 } : box;
+  }
+
   function addMachine(id, gx, gz, rot) {
     const m = {
       id, gx, gz, rot, mesh: null, items: [], next: [null, null, null, null],
@@ -231,6 +239,8 @@ export function createFactory(cb) {
     if (id === 'smelter') Object.assign(m, { buffer: {}, job: null, ready: null });
     if (id === 'drill_rig') m.ok = true;
     machines.set(cellKey(gx, gz), m);
+    m.box = colliderFor(id, gx, gz);
+    cb.colliders.push(m.box);
     buildMesh(m, 'straight');
     return m;
   }
@@ -824,6 +834,7 @@ export function createFactory(cb) {
       items = own.items;
       scene.remove(own.mesh);
       machines.delete(cellKey(gx, gz));
+      cb.colliders.splice(cb.colliders.indexOf(own.box), 1);
       if (!cb.give(own.id)) dropLoose(own.id, gx, gz);
     }
     const m = addMachine(id, gx, gz, rot);
@@ -848,6 +859,7 @@ export function createFactory(cb) {
     }
     scene.remove(m.mesh);
     machines.delete(cellKey(m.gx, m.gz));
+    cb.colliders.splice(cb.colliders.indexOf(m.box), 1);
     returnContents(m);
     relink();
     audio.playRemove();

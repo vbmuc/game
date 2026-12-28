@@ -3,8 +3,8 @@
 // ============================================================
 
 export const WORLD_CONFIG = {
-  factoryBuyCost: 2500,
-  bigHallCost: 4000,
+  factoryBuyCost: 5000,
+  bigHallCost: 8000,
   detectorCost: 40,
   proDetectorCost: 140,
   deepDrillCost: 260,
@@ -702,7 +702,7 @@ export const STORY_STEPS = [
   { id: 'hire', title: 'Kapitel 3 · Verstärkung', text: 'Stelle im Strand-Büro deinen ersten Helfer ein.', target: 'office', done: (s) => s.flags.hiredOnce },
   { id: 'chest', title: 'Kapitel 3 · Zahltag', text: 'Leere die Helfer-Kiste neben dem Strand-Büro.', target: 'chest', done: (s) => s.flags.emptiedChest },
   { id: 'buy_pro', title: 'Kapitel 3 · Besseres Werkzeug', text: 'Kaufe den Profi-Detektor (140 €).', target: 'kiosk', done: (s) => s.flags.hasProDetector },
-  { id: 'buy_factory', title: 'Kapitel 4 · Großer Traum', text: 'Spare 2.500 € und kaufe das Warehouse an der Strandstraße.', target: 'gate', progress: (s) => [s.money, 2500], done: (s) => s.flags.factoryUnlocked },
+  { id: 'buy_factory', title: 'Kapitel 4 · Großer Traum', text: 'Spare 5.000 € und kaufe das Warehouse an der Strandstraße.', target: 'gate', progress: (s) => [s.money, WORLD_CONFIG.factoryBuyCost], done: (s) => s.flags.factoryUnlocked },
   { id: 'drill', title: 'Kapitel 4 · Das Warehouse', text: 'Starte den Bohrer am Terminal neben dem Schacht mit [E].', target: 'terminal', done: (s) => s.flags.hasDrilledOnce },
   { id: 'hand_loot', title: 'Kapitel 4 · Handarbeit', text: 'Zieh Schrott aus dem Schacht und verkaufe 5 Teile an der Versandkiste.', target: 'crate', progress: (s) => [s.stats.handSold, 5], done: (s) => s.stats.handSold >= 5 },
   { id: 'extractor', title: 'Kapitel 5 · Greifarm', text: 'Kaufe an der Technik-Theke einen Greifarm und stell ihn auf ein grünes Feld am Schacht. Er dreht sich selbst richtig.', target: 'shop', done: (s) => s.flags.placedExtractor },
@@ -710,7 +710,7 @@ export const STORY_STEPS = [
   { id: 'shipper', title: 'Kapitel 5 · Automatisch verkaufen', text: 'Stell eine Versandstation ans Ende deines Bandes. Der grüne Pfeil des Bandes muss hineinzeigen.', target: 'shop', done: (s) => s.flags.placedShipper },
   { id: 'auto_ship', title: 'Kapitel 5 · Es läuft!', text: 'Lass 10 Teile automatisch verkaufen. Bohre nach, wenn der Schacht leer ist.', target: 'terminal', progress: (s) => [s.stats.autoShipped, 10], done: (s) => s.stats.autoShipped >= 10 },
   { id: 'deep_drill', title: 'Kapitel 6 · Tiefer', text: 'Kaufe den Tiefen-Bohrkopf (260 €).', target: 'shop', done: (s) => s.borehole.drillTier >= 2 },
-  { id: 'big_hall', title: 'Kapitel 6 · Expansion', text: 'Öffne die Große Halle (4.000 €). Dort gibt es 50 % mehr beim automatischen Verkauf.', target: 'shop', progress: (s) => [s.money, 4000], done: (s) => s.flags.bigHallUnlocked },
+  { id: 'big_hall', title: 'Kapitel 6 · Expansion', text: 'Öffne die Große Halle (8.000 €). Dort gibt es 50 % mehr beim automatischen Verkauf.', target: 'shop', progress: (s) => [s.money, WORLD_CONFIG.bigHallCost], done: (s) => s.flags.bigHallUnlocked },
   { id: 'drone', title: 'Kapitel 7 · Eigene Drohne', text: 'Sammle Rahmen, Platine, 2 Motoren und Akku und baue die Drohne an der Werkbank.', target: 'bench', done: (s) => s.flags.builtDrone },
   { id: 'delivery', title: 'Kapitel 7 · Erste Lieferung', text: 'Öffne mit [M] die Aufträge, sammle die Teile und lass die Drohne liefern.', done: (s) => s.flags.droneDelivered },
   { id: 'done', title: 'Geschafft!', text: 'Dein Strand-Imperium läuft. Baue es weiter aus!', done: () => false },
