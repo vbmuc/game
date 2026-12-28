@@ -251,19 +251,18 @@ export function buildProps({ root, b, m, collide, sign, textures, createCrate })
     b.cyl(glow('#ffb02e', 1.4), 0.735, 0.03, x, 1.2, 13.1, { seg: 32 });
     const g = new THREE.Group();
     const model = createMachineModel(id, textures);
-    if (model.userData.update) model.userData.update(0.016, 0, { running: false, speed: 0, pose: 0.7, grip: 0, progress: 0, filter: null, pulse: 0 });
-    g.add(mergeStatic(model));
+    g.add(model);
     model.scale.setScalar(0.42);
     g.position.set(x, 1.28, 13.1);
     root.add(g);
     // Schienenstrahler
     b.cyl(dark, 0.07, 0.22, x, 4.1, 12.7, { seg: 12, rot: [-0.5, 0, 0] });
     b.cyl(glow('#fff0cf', 1.4), 0.06, 0.02, x, 4.0, 12.74, { seg: 12, rot: [-0.5, 0, 0] });
-    return { g, base: { extractor: PI / 2 + 0.2, shipper: 0.6 }[id] ?? PI - 0.65 };
+    return { g, model, view: { running: true, speed: 0.8, pose: 0, grip: 0, progress: 0, filter: null, pulse: 0 }, base: { extractor: PI / 2 + 0.2, shipper: 0.6 }[id] ?? PI - 0.65 };
   });
   b.box(dark, 8, 0.06, 0.06, sx, 4.2, 12.68);
   for (const x of [-3.9, 3.9]) b.box(dark, 0.05, 0.05, 1.1, sx + x, 4.2, 13.2);
-  sign('TECHNIK-THEKE [E]', 'MASCHINEN · BOHRKOPF · HALLE', 5.4, 1.05, sx, 4.95, 13.55, PI, { bg: '#111827', fg: '#fef9c3', accent: '#f59e0b' });
+  sign('TECHNIK-THEKE [E]', 'MASCHINEN · BOHRKOPF · HALLE', 5.4, 1.05, sx, 4.8, 12.6, PI, { bg: '#111827', fg: '#fef9c3', accent: '#f59e0b' });
   poster('belt', 1.5, 1.5, 10.83, 1.95, 10.5, -PI / 2);
 
   // ----------------------------------------------------------
@@ -381,7 +380,14 @@ export function buildProps({ root, b, m, collide, sign, textures, createCrate })
     holoDrone.position.y = 1.65 + Math.sin(elapsed * 2.2) * 0.06;
     for (const r of rotors) r.rotation.y += dt * 14;
     padRing.material.opacity = 0.55 + Math.sin(elapsed * 2.6) * 0.3;
-    for (const [i, e] of exhibits.entries()) e.g.rotation.y = e.base + Math.sin(elapsed * 0.5 + i) * 0.22;
+    for (const [i, e] of exhibits.entries()) {
+      // Die Ausstellungsstücke laufen im Vorführbetrieb
+      e.g.rotation.y = e.base + Math.sin(elapsed * 0.5 + i) * 0.22;
+      const swing = 0.5 - 0.5 * Math.cos(elapsed * 1.3);
+      e.view.pose = swing;
+      e.view.grip = Math.sin(elapsed * 1.3) > 0 ? 1 : 0;
+      e.model.userData.update?.(dt, elapsed, e.view);
+    }
   }
   return { update };
 }

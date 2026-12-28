@@ -10,7 +10,7 @@
 export const HALL = { x0: -20, x1: 26, z0: -10, z1: 14, eave: 6.6, ridge: 8.6, ridgeZ: 2, divX: 11 };
 export const GATE = { x: -2, w: 10, h: 4.6 };
 export const DOOR = { z: 2, w: 14, h: 5 }; // Rolltor zur Großen Halle
-export const HOLE = { x: -10, z: 4, r: 2.8, half: 3 }; // belegt genau 3 x 3 Felder
+export const HOLE = { x: -10, z: 4, r: 2.85, half: 3 }; // belegt genau 3 x 3 Felder, Greifarme reichen auch von den Seitenfeldern hinein
 export const OFFICE = { x0: -19.8, x1: -11, z0: -9.8, z1: -4.2 };
 export const TERMINAL = { x: -14, z: 0 }; // Eckfeld am Bohrloch, dort passt keine Maschine sinnvoll hin
 export const CRATE = { x: 7.2, z: -8.15 };

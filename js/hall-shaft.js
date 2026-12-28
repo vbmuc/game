@@ -390,7 +390,7 @@ export function buildShaft({ root, m, collide, createSignMesh }) {
   });
 
   // --- Oben: flacher Rand, damit Greifarme von allen vier Seiten hineinreichen ---
-  const curb = H - 0.12;
+  const curb = H - 0.1;
   const hazard = [tone(m.matte, '#f5b90f'), tone(m.matte, '#22272e')];
   for (const s of [-1, 1]) {
     for (let i = 0; i < 10; i++) {
@@ -409,11 +409,11 @@ export function buildShaft({ root, m, collide, createSignMesh }) {
 
   // Bohrturm: vier Beine genau auf den Ecken des Rahmens
   const knee = 3.7;
-  const c = curb;
+  const c = H - 0.14;
   const t = 0.75;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      b.box(dark, 0.24, 0.12, 0.24, sx * c, 0.3, sz * c);
+      b.box(dark, 0.26, 0.12, 0.26, sx * c, 0.3, sz * c);
       b.strut(teal, [sx * c, 0.24, sz * c], [sx * c, knee, sz * c], 0.2);
       b.strut(teal, [sx * c, knee, sz * c], [sx * t, CROWN, sz * t], 0.18);
       b.box(lamp, 0.12, 0.24, 0.12, sx * (c - 0.13), 2.7, sz * (c - 0.13));
