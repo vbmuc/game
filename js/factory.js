@@ -1223,8 +1223,16 @@ export function createFactory(cb) {
   }
 
   function load(list, looseList) {
+    let returned = 0;
     for (const data of list || []) {
       if (!ITEMS[data.id]?.placeable || at(data.gx, data.gz)) continue;
+      // Seit dem Umbau der Halle kann ein alter Platz belegt sein: dann zurück ins Inventar
+      const fits = warehouse.isBuildableCell(data.gx, data.gz, cb.getState().flags.bigHallUnlocked)
+        && (data.id !== 'extractor' || [0, 1, 2, 3].some((r) => armReaches(data.gx, data.gz, r)));
+      if (!fits) {
+        if (cb.give(data.id)) returned++;
+        continue;
+      }
       const m = addMachine(data.id, data.gx, data.gz, turn(data.rot || 0, 0));
       if (m.id === 'extractor' && !armReaches(m.gx, m.gz, m.rot)) {
         // Alte Spielstände: Rücken zum Loch drehen
@@ -1261,6 +1269,7 @@ export function createFactory(cb) {
       }
     }
     for (const [id, x, z] of looseList || []) if (ITEMS[id]) dropLoose(id, x, z);
+    if (returned) cb.toast(`Die Halle wurde umgebaut: ${returned} Maschinen liegen wieder in deinem Inventar.`, 'ok');
   }
 
   function update(dt) {
