@@ -1,0 +1,22 @@
+Vom Sofa zum Chef
+
+Starten: VomSofaZumChef.exe doppelklicken (die .pck muss daneben liegen). Updates lädt das Spiel beim Start selbst.
+Warnt Windows: "Weitere Informationen" und dann "Trotzdem ausführen".
+
+WASD laufen, Shift rennen, Leertaste springen und hochklettern (Zäune, Autos, Mauern)
+Maus umsehen, Linksklick Zeitung werfen
+E benutzen und Leute ansprechen (Antworten mit 1, 2, 3), F Fahrrad, Tab iPad, M Karte, Esc Bank/Beenden
+Rasen mähen: Nachbarn mit "!" am Gartentor ansprechen (E), dann über den Rasen schieben.
+
+Verwendete freie Inhalte
+- Menschen und Animationen: Microsoft Rocketbox Avatar Library, MIT-Lizenz, (c) Microsoft
+- Sportwagen: "Car Concept", Khronos glTF Sample Assets, Eric Chadwick / Darmstadt Graphics Group, CC BY 4.0 (verändert: Farben, Scheiben, Kennzeichen/Emblem ausgeblendet)
+- Kompaktwagen, Geländewagen, Bus, Rettungswagen: gazebo_models, Nate Koenig, CC BY 3.0 (verändert: gerundet, umgefärbt, neue Räder)
+- Kombi/Taxi/Polizei: gazebo_models, Ian Chen, CC BY 3.0 (verändert wie oben)
+- Limousine und Räder: Webots, Cyberbotics, CC BY 4.0 (verändert: Farben, ohne Kennzeichen)
+- Transporter: Webots, Cyberbotics, Apache-Lizenz 2.0 (verändert: vereinfacht, ohne Logos)
+- Stadtgeräusche, Motor, Hupen: Godot-Demo "Truck Town", MIT-Lizenz
+- Schritte und Türen: Minetest Game, CC BY-SA 3.0; übrige Klänge selbst erzeugt
+- Baumrinde und Blätter: EZ-Tree von Daniel Greenheck, MIT-Lizenz
+- Foto-Texturen (Ziegel, Gras, Holz, Wasser): three.js-Beispiele
+- Engine: Godot 4.3, MIT-Lizenz
